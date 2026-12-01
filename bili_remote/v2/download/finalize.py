@@ -11,6 +11,7 @@ from ...file_service import _path_fingerprint
 from ..naming.filesystem import SUBTITLES, VIDEO_EXTENSIONS
 from ..naming.probe import MediaProbeAdapter
 from .naming import final_extension, initial_filename, positive_number, safe_identifier, url_facts
+from .release_metadata import MetadataError, PLAN_KEY, rewrite_staged_metadata, supports_metadata
 
 _FINAL_MEDIA = VIDEO_EXTENSIONS | {".aac", ".ac3", ".eac3", ".flac", ".m4a", ".m4v", ".mka", ".mp3", ".oga", ".ogg", ".ogv", ".opus", ".wav"}
 _AUXILIARIES = SUBTITLES | {".nfo", ".jpg", ".jpeg", ".png", ".webp", ".json"}
@@ -164,14 +165,24 @@ async def finalize_download(settings, root, stage, job_id, plan, paths, facts, i
         if len(sources) == 1:
             origin.update({key: val for key, val in facts.items() if val is not None})
         chosen = result_plan(plan, origin)
+        warnings = []
+        if PLAN_KEY in plan:
+            try:
+                group = plan[PLAN_KEY]["group"]
+                if group or supports_metadata(source):
+                    with open_directory(source.parent) as directory:
+                        await rewrite_staged_metadata(settings, directory, source.name, group)
+            except MetadataError as error:
+                warnings.append(f"封装元数据未更新：{error}，已保留原始下载")
+            except (OSError, TypeError, KeyError, ValueError):
+                warnings.append("无法安全更新封装元数据，已保留原始下载")
         evidence = await probe.probe(source)
-        warning = None
         try:
             target, completed = _publish(source, sources, stage, root, chosen, final_extension(source, evidence), job_id, index)
             cleanup.extend(completed)
         except OSError:
             target = source
-            warning = "初步命名未能安全完成，已保留下载文件"
+            warnings.append("初步命名未能安全完成，已保留下载文件")
         origin["episode_index"] = chosen.get("number")
         identifier = chosen.get("identifier") or ""
         if identifier.lower().startswith("bv") and not origin.get("bvid"):
@@ -182,7 +193,7 @@ async def finalize_download(settings, root, stage, job_id, plan, paths, facts, i
             origin["original_title"] = chosen["title"]
         records.append({"path": str(target), "fingerprint": _path_fingerprint(target), "probe": evidence,
                         "origin": {key: origin.get(key) for key in ("bvid", "season_id", "ep_id", "cid", "original_title", "episode_index")},
-                        "warning": warning})
+                        "warning": "；".join(warnings) if warnings else None})
     return records, cleanup
 
 

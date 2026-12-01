@@ -131,6 +131,7 @@ def test_download_workbench_browser_interactions_and_responsive_widths():
               if (url === '/api/bili/tv/logout') { window.loginState.tv = false; return {ok:true}; }
               if (url === '/api/jobs?limit=500') return window.jobs;
               if (url === '/api/history?limit=200') return [];
+              if (url === '/api/settings') return {values:{download_release_group:'HDVWEB'}};
               if (url === '/api/resolve' && JSON.parse(options.body).url.includes('/video/')) {
                 return {title:'独立视频',api_mode:'web',episodes:[],formats};
               }
@@ -172,6 +173,7 @@ def test_download_workbench_browser_interactions_and_responsive_widths():
         page.locator("#dv2-url").fill("https://www.bilibili.com/bangumi/play/ss42")
         page.get_by_role("button", name="解析链接").click()
         page.locator("[data-title]", has_text="合成剧集").wait_for()
+        expect(page.locator("[data-release-group]")).to_have_text("HDVWEB")
         assert page.locator(".dv2-episode").count() == 2
         expect(page.locator("[data-episode-categories] button")).to_have_text(["正片", "预告"])
         page.locator('[data-episode-id="ep-a"]').focus()

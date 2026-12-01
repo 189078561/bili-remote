@@ -63,6 +63,9 @@
 .dv2-submit-row {margin-top:18px;}
 .dv2-submit-row>span {display:none;}
 .dv2-submit-row button {width:100%;}
+.dv2-release-group:not([hidden]) {display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin-top:10px;padding-top:10px;border-top:1px solid var(--dv2-line);font-size:12px;color:var(--dv2-muted);}
+.dv2-release-group strong {text-align:right;overflow-wrap:anywhere;color:var(--dv2-accent);}
+.dv2-release-group button {grid-column:2;justify-self:end;padding:2px 0;border:0;background:transparent;color:var(--dv2-accent);text-decoration:underline;text-underline-offset:2px;}
 .dv2-queue {margin-top:8px;}
 .dv2-card-title {margin-bottom:12px;}
 .dv2-card-title h2 {font-size:18px;}

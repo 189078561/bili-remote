@@ -188,7 +188,7 @@
       batchTracks: new Map(), batchSources: new Map(), batchErrors: new Map(), batchTarget: null, batchGroup: null,
       batchTimer: null, batchProbe: null, batchPlan: null,
       parseVersion: 0, importVersion: 0, episodesOpen: false, submitting: false,
-      historyVersion: 0,
+      historyVersion: 0, releaseGroupRequest: 0,
       selected: new Set(), categories: new Map(), category: null, activeEpisodeId: null,
       selectionsBySource: new Map(),
       namingNumbers: new Map(), namingRequest: 0, namingTimer: null, namingAbort: null, namingConflicts: false
@@ -1295,6 +1295,21 @@
       } catch { $(`[data-account-status]`).textContent = "登录状态暂不可用"; }
     }
 
+    async function refreshReleaseGroup() {
+      const row = $("[data-release-group-summary]");
+      if (!row) return;
+      const version = ++state.releaseGroupRequest;
+      row.hidden = true;
+      try {
+        const result = await api("/api/settings");
+        if (state.destroyed || version !== state.releaseGroupRequest) return;
+        const value = result.values?.download_release_group;
+        if (typeof value !== "string") return;
+        $("[data-release-group]").textContent = value.trim() || "不写入";
+        row.hidden = false;
+      } catch { /* An unavailable settings read must not block downloads. */ }
+    }
+
     const closeMenus = event => {
       for(const menu of root.querySelectorAll('.dv2-account,.dv2-select-actions details')) if(!menu.contains(event.target))menu.open=false;
     };
@@ -1321,8 +1336,15 @@
       else clearRefreshTimer();
     });
     listen(document, "app:view", event => {
-      if (event.detail?.view === "download") refreshJobs({force: true});
+      if (event.detail?.view === "download") {
+        refreshJobs({force: true});
+        refreshReleaseGroup();
+      }
       else clearRefreshTimer();
+    });
+    listen($("[data-release-group-settings]"), "click", () => {
+      document.querySelector("#settings-entry")?.click();
+      window.SettingsPage?.openGroup("downloads");
     });
     listen($("[data-parse]"), "click", parse);
     listen(urlField, "keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); parse(); } });
@@ -1438,6 +1460,7 @@
     });
 
     stage("idle");summary();$("[data-parse]").disabled=false;root.dataset.mounted="true";refreshAccount(); refreshJobs(); refreshHistory();
+    if (pageVisible()) refreshReleaseGroup();
     const assistant = $("[data-parse-assistant]");
     if (assistant) {
       const version = document.querySelector('script[src*="/v2/download/workbench.js"]')?.src.split("?")[1];
