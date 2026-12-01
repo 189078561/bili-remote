@@ -270,6 +270,15 @@ def _app_default_view(value: Any, _settings: Settings) -> str:
     return text
 
 
+def _download_release_group(value: Any, _settings: Settings) -> str:
+    from .v2.download.release_metadata import normalize_group
+
+    try:
+        return normalize_group(value)
+    except ValueError as error:
+        raise ValidationError(str(error)) from error
+
+
 def parse_setting_value(definition: SettingDefinition, value: Any, settings: Settings) -> Any:
     if definition.validator:
         return definition.validator(value, settings)
@@ -473,6 +482,22 @@ DOWNLOAD_GROUP = SettingGroup(
                     "",
                     "相对于资源下载目录；留空表示根目录。",
                     validator=_default_output,
+                ),
+            ),
+        ),
+        SettingSection(
+            "release-metadata",
+            "下载后封装",
+            "只用于新提交的下载任务；历史文件不变。",
+            (
+                SettingDefinition(
+                    "download_release_group",
+                    "默认制作组",
+                    "text",
+                    "",
+                    "写入独立的 Release group 标签，留空则不写制作组。",
+                    validator=_download_release_group,
+                    placeholder="例如 HDVWEB",
                 ),
             ),
         ),

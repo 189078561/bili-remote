@@ -9,11 +9,10 @@
 - 下载页通过现有 `GET /api/settings` 的 `values.download_release_group` 读取组名，没有该字段就不显示新行，不新增 API 或轮询。
 - 现有合并结束后才检查实际标签。需要更改时多做一次流复制封装，需约一份成品临时空间；本阶段不改下载引擎或现有音视频合并命令。
 
-## 尚待公共接入
+## 公共接入
 
-1. `bili_remote/settings_registry.py`：在 `DOWNLOAD_GROUP` 增加「下载后封装」小节，用既有 text 设置控件注册 `download_release_group`、默认空字符串。通过 `normalize_group` 做最多 48 字符及控制符校验，将 `ValueError` 转成现有设置校验错误。不要增设清理平台标记的开关。既有 settings API 自动开放该字段。
-2. `bili_remote/database.py`：在 `create_jobs` 批量建任务时读一次存储的组名，从下载模块导入 `snapshot_plan`，在原有插入处用返回值持久化在现有 `download_naming.plan_json`。Smart 命名、解析助手媒体描述和手工选档沿用原计划，原名模式无命名计划时添加 `preserve_source_name`。无需迁移，不回填已排队的任务；创建后修改全局设置不影响已提交任务。调度重试继续沿用原计划。
-3. 接入时验证普通单集、批量、解析助手直推、原名模式和配置保存；使用 fake 下载调度或合成媒体，检查普通输出路径及关联仍和未加封装时一致。不使用真实线上文件。
+1. `bili_remote/settings_registry.py` 在「B 站下载」注册「下载后封装 → 默认制作组」，默认空字符串。复用设置 API 和文本控件，校验 48 字符上限及控制字符，不增加清理开关。
+2. `bili_remote/database.py` 在 `create_jobs` 读取一次默认组名，为本批新手工下载在既有 `download_naming.plan_json` 保存快照。保留 Smart 命名和解析助手媒体描述，原名模式保留成品原名及相对目录。不迁移或回填；保存新组名不改已提交任务，重试沿用原快照。
 
 任务快照样例：
 
@@ -25,4 +24,4 @@
 
 ## 已验证
 
-`scripts/dev_test.py download` 筛选封装、暂存路径保护、现有命名交付和前端工作台交互，共 9 项通过。合成 MP4 用 MediaInfo 验证独立标签；处理前后音轨及视频轨 SHA-256 一致，原有注释与外挂字幕保留。另验证组名留空、既有任务无快照、未知描述无变化、FFmpeg 失败保留原件，以及下载页读取组名。没有使用真实下载、生产配置或生产媒体。
+`scripts/dev_test.py download` 筛选封装、暂存、现有命名、前端交互和解析助手，共 15 项通过。合成 MP4 用 MediaInfo 验证独立标签；处理前后音轨及视频轨 SHA-256 一致，原有注释与外挂字幕保留。另验证空组名、已排队快照不变、未知描述保留、失败保留原件、现有设置 API、批量继承以及原名模式在下载 worker 交付成品前使用正确的快照。没有使用真实下载、生产配置或生产媒体。

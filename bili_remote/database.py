@@ -745,10 +745,17 @@ class Database:
     def create_jobs(self, jobs: list[dict[str, Any]]) -> list[int]:
         if not jobs:
             return []
+        from .v2.download.release_metadata import SETTING_KEY, snapshot_plan
+
         now = utc_now()
         ids: list[int] = []
         with self.connect() as connection:
+            row = connection.execute("SELECT value FROM settings WHERE key=?", (SETTING_KEY,)).fetchone()
+            release_group = row["value"] if row else ""
             for job in jobs:
+                plan = job.get("naming_plan")
+                if job.get("kind", "manual") == "manual":
+                    plan = snapshot_plan(plan, release_group)
                 cursor = connection.execute(
                     """
                     INSERT INTO jobs(
@@ -772,9 +779,9 @@ class Database:
                     ),
                 )
                 job_id = int(cursor.lastrowid or 0)
-                if job.get("naming_plan") is not None:
+                if plan is not None:
                     connection.execute("INSERT INTO download_naming(job_id,plan_json) VALUES (?,?)",
-                                       (job_id, json.dumps(job["naming_plan"], ensure_ascii=False)))
+                                       (job_id, json.dumps(plan, ensure_ascii=False)))
                 ids.append(job_id)
         return ids
 

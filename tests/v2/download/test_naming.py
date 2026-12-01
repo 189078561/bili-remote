@@ -182,19 +182,32 @@ def test_naming_options_are_previewed_and_persisted_by_existing_apis(settings, m
         assert preview.json()["items"] == [
             "凡人.修仙传.E198.mp4", "凡人.修仙传.Biliep3854803.mp4", "兢慎篇.预热PV.mp4"
         ]
+        assert client.get("/api/settings").json()["values"]["download_release_group"] == ""
+        saved = client.put("/api/settings", json={"values": {"download_release_group": "  HDVWEB  "}})
+        assert saved.status_code == 200 and saved.json()["values"]["download_release_group"] == "HDVWEB"
+        invalid = client.put("/api/settings", json={"values": {"download_release_group": "line\nbreak"}})
+        assert invalid.status_code == 422
         batch = client.post("/api/jobs/batch", json={
             "url": SERIES_URL, "episode_ids": ["3854802", "3854803", "4507157"], "naming": options
         })
         assert batch.status_code == 200, batch.text
         plans = [services.database.get_download_naming(job)["plan"] for job in batch.json()["ids"]]
         assert [plan["number"] for plan in plans] == [198, None, None]
+        assert [plan["release_metadata"] for plan in plans] == [{"group": "HDVWEB"}] * 3
         assert [initial_filename(plan) for plan in plans] == preview.json()["items"]
         single = client.post("/api/jobs", json={"url": VIDEO_URL + "?p=5", "naming": {"mode": "smart"}, "title": "测试"})
         assert single.status_code == 200, single.text
         single_plan = services.database.get_download_naming(single.json()["id"])["plan"]
         assert initial_filename(single_plan) == "测试.P05.mp4"
+        assert single_plan["release_metadata"] == {"group": "HDVWEB"}
+        cleared = client.put("/api/settings", json={"values": {"download_release_group": ""}})
+        assert cleared.status_code == 200 and cleared.json()["values"]["download_release_group"] == ""
         legacy = client.post("/api/jobs", json={"url": VIDEO_URL})
-        assert not services.database.get_download_naming(legacy.json()["id"])
+        assert legacy.status_code == 200, legacy.text
+        assert services.database.get_download_naming(legacy.json()["id"])["plan"] == {
+            "preserve_source_name": True, "release_metadata": {"group": ""}
+        }
+        assert services.database.get_download_naming(single.json()["id"])["plan"] == single_plan
 
 
 def test_movie_classification_applies_only_to_main_feature(settings, tmp_path):

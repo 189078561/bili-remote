@@ -3,6 +3,7 @@ import json
 import shutil
 import subprocess
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -52,8 +53,6 @@ def finish(settings, root, stage, source, plan, job_id=1):
 
 @REQUIRES_FFMPEG
 def test_independent_tag_is_persistent_and_media_streams_are_unchanged(settings):
-    from pathlib import Path
-
     root, stage = make_stage(settings)
     source = stage / "原名.mp4"
     generate_video(source)
@@ -114,3 +113,36 @@ def test_group_snapshot_preserves_existing_naming_and_validates_label():
     for value in ("fake\nComment", "\u007f", "x" * 49, True):
         with pytest.raises(ValueError, match="制作组名称"):
             normalize_group(value)
+
+
+@REQUIRES_FFMPEG
+def test_worker_runs_postprocessing_for_source_naming_jobs(settings, monkeypatch):
+    from bili_remote.web import create_app
+
+    services = create_app(settings).state.services
+    db = services.database
+    db.initialize()
+    db.update_settings({"download_release_group": "HDVWEB"})
+    job_id = db.create_job(source_url="https://www.bilibili.com/video/BV1xx411c7mD", kind="manual",
+                           output_template="test/%(title)s.%(ext)s", output_dir="")
+    db.update_settings({"download_release_group": "NEXTGROUP"})
+
+    async def download(job, stage, log_path, update):
+        assert stage == settings.download_root / f".bili-remote-job-{job_id}"
+        folder = stage / "test"
+        folder.mkdir()
+        file = folder / "原文件名.mp4"
+        generate_video(file)
+        generate_video(folder / "第二个文件.mp4")
+        services.runner.completion_paths[job_id] = [str(file), str(folder / "第二个文件.mp4")]
+        return str(file)
+
+    monkeypatch.setattr(services.runner, "download", download)
+    settings.download_root.mkdir(parents=True, exist_ok=True)
+    asyncio.run(services.manager._execute_download(db.get_job(job_id)))
+    job = db.get_job(job_id)
+    assert job["status"] == "completed" and job["error"] is None
+    assert job["result_path"] == str(settings.download_root / "test" / "第二个文件.mp4")
+    for output in db.get_download_naming(job_id)["outputs"]:
+        assert tags(output["path"])["Release group"] == "HDVWEB"
+        assert "description" not in tags(output["path"])
