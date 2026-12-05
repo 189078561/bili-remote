@@ -75,10 +75,10 @@
 
 ## 后续修复（2026-12-05）
 
-- 种子制作：重试前优先复用运行产物、已完成 `torrent_build` 任务结果或同源同文件的 `torrent_builds` 记录，并通过 `TorrentService.file_path()` 校验文件与源快照；不再因同名 `.torrent` 重复创建而失败。
+- 种子制作：重试前优先复用运行产物、已完成 `torrent_build` 任务结果或同源同文件的 `torrent_builds` 记录，并通过 `TorrentService.file_path()` 校验文件与源快照；若同名 `.torrent` 已存在但没有可复用记录，则改用带运行 ID 的唯一文件名，保留孤儿文件并避免覆盖失败。
 - 截图告警：仅在 `auto_upload=true` 时为未获得图床链接的已完成截图告警；上传失败显示真实错误。关闭自动上传时不再出现“截图已生成，但图床上传未完成”误报。
 - 时间线：`stage=finalizing` 时按 `state.steps` 定位当前步骤，显示“自动制作”，失败时标记真实步骤（如“制种”），不再把“解析”标红。
-- 回归测试：新增种子复用、自动上传开关/真实错误、finalizing 时间线浏览器用例。
+- 回归测试：新增种子复用、同名种子唯一命名、自动上传开关/真实错误、finalizing 时间线浏览器用例。
 - 部署验证：同步两个修改文件到 `/opt/bili-remote-pipeline-v2`，重建 `bili-remote-pipeline-v2` 后容器 healthy；使用真实记录 #7 验证复用成功，`auto_upload=false` 的真实截图会话不再产生告警。
 - 已知既有测试问题：本机安装 Chromium 后，原 390px 首页无横向溢出断言仍失败（`.pipeline-current-card` 最小内容宽度约 596px），该问题与本次修复无关，未改动全局 CSS。
 

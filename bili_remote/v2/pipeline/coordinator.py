@@ -742,6 +742,7 @@ class PipelineCoordinator:
         if existing:
             self._add_torrent_artifact(run, existing, task_id=None)
             return []
+        filename = self._available_torrent_filename(run, filename)
         data = {
             "source_root_key": "downloads",
             "source_relative_path": output_relative,
@@ -770,6 +771,28 @@ class PipelineCoordinator:
                 )
         self._add_torrent_artifact(run, record, task_id=int(task["id"]))
         return []
+
+    def _available_torrent_filename(self, run: dict[str, Any], filename: str) -> str:
+        """Keep an orphaned same-title torrent intact by using a unique name."""
+        if not self._torrent_target_exists(filename):
+            return filename
+        stem = filename[:-8] if filename.lower().endswith(".torrent") else filename
+        run_id = str(run["id"])[:8]
+        candidate = f"{stem}-{run_id}.torrent"
+        suffix = 2
+        while self._torrent_target_exists(candidate):
+            candidate = f"{stem}-{run_id}-{suffix}.torrent"
+            suffix += 1
+        return candidate
+
+    def _torrent_target_exists(self, filename: str) -> bool:
+        try:
+            path, _ = self.services.files.resolve(
+                "torrents", filename, must_exist=False
+            )
+        except Exception:
+            return False
+        return path.exists()
 
     def _reusable_torrent(
         self, run: dict[str, Any], output_relative: str, filename: str

@@ -239,7 +239,7 @@ async def test_retry_reuses_completed_torrent_instead_of_rebuilding(settings):
 
     runtime = SimpleNamespace(
         pipeline_repository=repository,
-        services=SimpleNamespace(database=database, torrents=torrents),
+        services=SimpleNamespace(database=database, torrents=torrents, files=files),
     )
     coordinator = PipelineCoordinator(runtime)
     run = create_run(repository)
@@ -268,6 +268,78 @@ async def test_retry_reuses_completed_torrent_instead_of_rebuilding(settings):
     assert [item["kind"] for item in artifacts] == ["torrent"]
     assert artifacts[0]["record_id"] == record["id"]
     assert artifacts[0]["url"] == f"/api/torrents/{record['id']}/file"
+
+
+async def test_new_run_uses_unique_torrent_filename_when_title_exists(settings):
+    settings.ensure_directories()
+    database = Database(settings.database_path)
+    database.initialize()
+    repository = PipelineRepository(database)
+    files = FileService(settings, database)
+    torrents = TorrentService(files, database)
+    old_source = settings.download_root / "OldPackage"
+    old_source.mkdir(parents=True)
+    (old_source / "episode.mkv").write_bytes(b"old-video" * 1000)
+    old_record = torrents.create(
+        {
+            "source_root_key": "downloads",
+            "source_relative_path": "OldPackage",
+            "name": "Package",
+            "output_relative_path": "",
+            "filename": "Package.torrent",
+            "piece_length": "16K",
+            "trackers": [],
+        }
+    )
+    new_source = settings.download_root / "NewPackage"
+    new_source.mkdir(parents=True)
+    (new_source / "episode.mkv").write_bytes(b"new-video" * 1000)
+
+    def enqueue(**kwargs):
+        record = torrents.create(kwargs["input_data"])
+        task_id = database.create_processing_task(
+            project_id=None,
+            task_type="torrent_build",
+            input_data=kwargs["input_data"],
+            log_path="synthetic.log",
+            idempotency_key=kwargs["idempotency_key"],
+        )
+        database.execute(
+            "UPDATE processing_tasks SET status='completed', result_json=? WHERE id=?",
+            (json.dumps({"record": record}, ensure_ascii=False), task_id),
+        )
+        return {"id": task_id}, True
+
+    runtime = SimpleNamespace(
+        pipeline_repository=repository,
+        services=SimpleNamespace(
+            database=database,
+            torrents=torrents,
+            files=files,
+            processing=SimpleNamespace(enqueue=enqueue),
+        ),
+    )
+    coordinator = PipelineCoordinator(runtime)
+    run = create_run(repository)
+    repository.update_run(
+        run["id"],
+        title="Package",
+        state={"steps": {}, "attempt": 0, "output_relative": "NewPackage"},
+    )
+
+    notes = await coordinator._torrent(repository.get_run(run["id"]), [{}])
+
+    expected = f"Package-{run['id'][:8]}.torrent"
+    assert notes == []
+    assert old_record["output_relative_path"] == "Package.torrent"
+    assert torrents.file_path(old_record["id"]).is_file()
+    newest = database.fetch_one(
+        "SELECT * FROM torrent_builds ORDER BY id DESC LIMIT 1"
+    )
+    assert newest["output_relative_path"] == expected
+    assert torrents.file_path(newest["id"]).is_file()
+    artifact = repository.get_run(run["id"])["artifacts"][0]
+    assert artifact["record_id"] == newest["id"]
 
 
 class ScreenshotHarness:
