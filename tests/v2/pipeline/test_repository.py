@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 from bili_remote.database import Database
+from bili_remote.file_service import FileService
+from bili_remote.torrents import TorrentService
 from bili_remote.v2.pipeline.coordinator import PipelineCoordinator
 from bili_remote.v2.pipeline.repository import PipelineRepository
 
@@ -211,3 +214,160 @@ async def test_retry_after_resolve_failure_restarts_at_resolve(settings):
     assert retried["stage"] == "resolve"
     assert retried["error"] is None
     assert retried["state"]["attempt"] == 1
+
+
+async def test_retry_reuses_completed_torrent_instead_of_rebuilding(settings):
+    settings.ensure_directories()
+    database = Database(settings.database_path)
+    database.initialize()
+    repository = PipelineRepository(database)
+    files = FileService(settings, database)
+    torrents = TorrentService(files, database)
+    source = settings.download_root / "Package"
+    source.mkdir(parents=True)
+    (source / "episode.mkv").write_bytes(b"video-data" * 1000)
+    record = torrents.create(
+        {
+            "source_root_key": "downloads",
+            "source_relative_path": "Package",
+            "output_relative_path": "",
+            "filename": "Package.torrent",
+            "piece_length": "16K",
+            "trackers": [],
+        }
+    )
+
+    runtime = SimpleNamespace(
+        pipeline_repository=repository,
+        services=SimpleNamespace(database=database, torrents=torrents),
+    )
+    coordinator = PipelineCoordinator(runtime)
+    run = create_run(repository)
+    repository.update_run(
+        run["id"],
+        title="Package",
+        state={"steps": {}, "attempt": 1, "output_relative": "Package"},
+    )
+    task_id = database.create_processing_task(
+        project_id=None,
+        task_type="torrent_build",
+        input_data={},
+        log_path="synthetic.log",
+        idempotency_key=f"pipeline:{run['id']}:torrent:1",
+    )
+    database.execute(
+        "UPDATE processing_tasks SET status='completed', result_json=? WHERE id=?",
+        (json.dumps({"record": record}, ensure_ascii=False), task_id),
+    )
+
+    notes = await coordinator._torrent(repository.get_run(run["id"]), [{}])
+
+    assert notes == []
+    assert database.fetch_one("SELECT count(*) n FROM torrent_builds")["n"] == 1
+    artifacts = repository.get_run(run["id"])["artifacts"]
+    assert [item["kind"] for item in artifacts] == ["torrent"]
+    assert artifacts[0]["record_id"] == record["id"]
+    assert artifacts[0]["url"] == f"/api/torrents/{record['id']}/file"
+
+
+class ScreenshotHarness:
+    def __init__(self, settings, database, repository, *, auto_upload, upload=None):
+        self.video = settings.download_root / "video.mkv"
+        self.video.parent.mkdir(parents=True, exist_ok=True)
+        self.video.write_bytes(b"video-data")
+        self.database = database
+        self.repository = repository
+        self.session = {
+            "id": "session-1",
+            "params": {"auto_upload": auto_upload},
+            "videos": [
+                {
+                    "items": [
+                        {"id": "shot-1", "status": "completed", "upload": upload or {}}
+                    ]
+                }
+            ],
+        }
+        root = SimpleNamespace(path=settings.download_root)
+        self.coordinator = PipelineCoordinator(
+            SimpleNamespace(
+                pipeline_repository=repository,
+                services=SimpleNamespace(
+                    database=self,
+                    files=SimpleNamespace(root=lambda key: root),
+                    screenshots=SimpleNamespace(
+                        prepare_create=lambda data: {
+                            "task_input": {},
+                            "session_id": "session-1",
+                        },
+                        get_session=lambda session_id: json.loads(
+                            json.dumps(self.session, ensure_ascii=False)
+                        ),
+                    ),
+                    image_hosts=SimpleNamespace(
+                        attach_to_session=lambda session: session
+                    ),
+                    processing=SimpleNamespace(
+                        enqueue=lambda **kwargs: ({"id": 1}, True)
+                    ),
+                ),
+            )
+        )
+
+    def get_processing_task(self, task_id):
+        return {"id": task_id, "status": "completed", "result_json": "{}"}
+
+    def get_download_naming(self, job_id):
+        return {"outputs": [{"path": str(self.video)}]}
+
+    def run(self, repository):
+        run = create_run(repository)
+        repository.add_items(
+            run["id"],
+            [
+                {
+                    "job_id": 7,
+                    "source_url": run["source_url"],
+                    "title": "Synthetic",
+                    "status": "completed",
+                }
+            ],
+        )
+        return run
+
+
+async def test_screenshots_skip_upload_warning_when_auto_upload_disabled(settings):
+    settings.ensure_directories()
+    database = Database(settings.database_path)
+    database.initialize()
+    repository = PipelineRepository(database)
+    harness = ScreenshotHarness(
+        settings, database, repository, auto_upload=False
+    )
+    run = harness.run(repository)
+
+    images, notes = await harness.coordinator._screenshots(
+        repository.get_run(run["id"])
+    )
+
+    assert images == []
+    assert notes == []
+
+
+async def test_screenshots_report_real_upload_error_when_auto_upload_enabled(settings):
+    settings.ensure_directories()
+    database = Database(settings.database_path)
+    database.initialize()
+    repository = PipelineRepository(database)
+    harness = ScreenshotHarness(
+        settings,
+        database,
+        repository,
+        auto_upload=True,
+        upload={"status": "failed", "error": "图床连接超时"},
+    )
+    run = harness.run(repository)
+
+    _, notes = await harness.coordinator._screenshots(repository.get_run(run["id"]))
+
+    assert notes == ["截图上传未完成：图床连接超时"]

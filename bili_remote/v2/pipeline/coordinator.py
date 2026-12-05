@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import re
 import secrets
@@ -648,14 +649,21 @@ class PipelineCoordinator:
         )
         finished = await self._wait_task(int(task["id"]))
         session = self.services.screenshots.get_session(prepared["session_id"])
+        image_hosts = getattr(self.services, "image_hosts", None)
+        if image_hosts is not None:
+            session = image_hosts.attach_to_session(session)
+        auto_upload = bool((session.get("params") or {}).get("auto_upload"))
         images, notes = [], []
         for video in session.get("videos") or []:
             for item in video.get("items") or []:
                 upload = item.get("upload") or {}
                 if upload.get("url"):
                     images.append({"kind": "screenshot", "url": upload["url"]})
-                elif item.get("status") == "completed":
-                    notes.append("截图已生成，但图床上传未完成")
+                elif item.get("status") == "completed" and auto_upload:
+                    error = str(upload.get("error") or "").strip()
+                    notes.append(
+                        f"截图上传未完成：{error}" if error else "截图已生成，但未获得图床链接"
+                    )
         for image in images:
             self.repository.add_artifact(
                 run["id"],
@@ -729,6 +737,11 @@ class PipelineCoordinator:
         if not output_relative:
             raise NamingError("pipeline_missing_output", "缺少流水线输出目录")
         title = self._release_title(run, contexts)
+        filename = f"{_safe_name(title)}.torrent"
+        existing = self._reusable_torrent(run, output_relative, filename)
+        if existing:
+            self._add_torrent_artifact(run, existing, task_id=None)
+            return []
         data = {
             "source_root_key": "downloads",
             "source_relative_path": output_relative,
@@ -738,7 +751,7 @@ class PipelineCoordinator:
             "source": "",
             "trackers": [],
             "output_relative_path": "",
-            "filename": f"{_safe_name(title)}.torrent",
+            "filename": filename,
             "overwrite": False,
         }
         task, _ = self.services.processing.enqueue(
@@ -750,17 +763,88 @@ class PipelineCoordinator:
         finished = await self._wait_task(int(task["id"]))
         record = finished.get("record") or {}
         if not record:
-            raise NamingError("pipeline_torrent_failed", finished.get("error") or "种子制作失败")
+            record = self._find_torrent_build(output_relative, filename)
+            if not record:
+                raise NamingError(
+                    "pipeline_torrent_failed", finished.get("error") or "种子制作失败"
+                )
+        self._add_torrent_artifact(run, record, task_id=int(task["id"]))
+        return []
+
+    def _reusable_torrent(
+        self, run: dict[str, Any], output_relative: str, filename: str
+    ) -> dict[str, Any] | None:
+        """Reuse a completed attempt or an existing build before creating a duplicate."""
+        for artifact in run.get("artifacts", []):
+            if artifact.get("kind") != "torrent":
+                continue
+            record = self._torrent_record(int(artifact["record_id"])) if artifact.get("record_id") else None
+            if record:
+                return record
+        rows = self.services.database.fetch_all(
+            "SELECT result_json FROM processing_tasks "
+            "WHERE task_type='torrent_build' AND status='completed' AND idempotency_key LIKE ? "
+            "ORDER BY id DESC",
+            (f"pipeline:{run['id']}:torrent:%",),
+        )
+        for row in rows:
+            try:
+                result = json.loads(row.get("result_json") or "{}")
+            except (TypeError, ValueError):
+                continue
+            record = result.get("record") if isinstance(result, dict) else None
+            if not isinstance(record, dict) or not record.get("id"):
+                continue
+            if self._torrent_valid(record):
+                return record
+        return self._find_torrent_build(output_relative, filename)
+
+    def _find_torrent_build(
+        self, output_relative: str, filename: str
+    ) -> dict[str, Any] | None:
+        row = self.services.database.fetch_one(
+            "SELECT * FROM torrent_builds "
+            "WHERE source_root_key='downloads' AND source_relative_path=? "
+            "AND output_root_key='torrents' AND output_relative_path=? "
+            "AND status='completed' ORDER BY id DESC LIMIT 1",
+            (output_relative, filename),
+        )
+        if not row:
+            return None
+        record = dict(row)
+        record["download_url"] = f"/api/torrents/{record['id']}/file"
+        return record if self._torrent_valid(record) else None
+
+    def _torrent_record(self, record_id: int) -> dict[str, Any] | None:
+        row = self.services.database.fetch_one(
+            "SELECT * FROM torrent_builds WHERE id=? AND status='completed'",
+            (record_id,),
+        )
+        if not row:
+            return None
+        record = dict(row)
+        record["download_url"] = f"/api/torrents/{record['id']}/file"
+        return record if self._torrent_valid(record) else None
+
+    def _torrent_valid(self, record: dict[str, Any]) -> bool:
+        try:
+            self.services.torrents.file_path(int(record["id"]))
+        except Exception:
+            return False
+        return True
+
+    def _add_torrent_artifact(
+        self, run: dict[str, Any], record: dict[str, Any], *, task_id: int | None
+    ) -> None:
         self.repository.add_artifact(
             run["id"],
             identifier=str(record.get("info_hash") or secrets.token_hex(16)),
             kind="torrent",
             resource=None,
             url=record.get("download_url") or f"/api/torrents/{record['id']}/file",
-            task_id=int(task["id"]),
+            task_id=task_id,
             record_id=record.get("id"),
         )
-        return []
 
     async def _snapshot(self, run, contexts, images, report_texts, warnings):
         context = contexts[0]

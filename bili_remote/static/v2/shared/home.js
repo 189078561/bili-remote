@@ -17,6 +17,7 @@
     ["screenshots", "截图"], ["report", "媒体报告"], ["torrent", "制种"], ["snapshot", "发布资料"]
   ];
   const stageNames = Object.fromEntries(stages);
+  const stageLabels = {...stageNames, finalizing: "自动制作", ready: "发布资料"};
   const itemStatus = {queued: "排队", running: "下载中", completed: "完成", failed: "失败", cancelled: "取消"};
   let runs = [], current = null, timer = null, busy = false;
 
@@ -55,30 +56,28 @@
     area.remove();
     if (!copied) throw new Error("复制失败，请手动选择文本");
   }
+  function finalizingPosition(run) {
+    const stepKeys = ["metadata", "screenshots", "report", "torrent", "snapshot"];
+    const steps = run.state && run.state.steps || {};
+    const cursor = stepKeys.findIndex(key => steps[key] !== "done");
+    return cursor < 0 ? stages.length - 1 : cursor + 2;
+  }
   function stepState(run, index) {
     if (run.status === "ready") return "done";
     if (run.status === "cancelled") return "cancelled";
     if (run.status === "needs_action") {
       const stage = run.stage || "resolve";
-      const position = stages.findIndex(([key]) => key === stage || key === "snapshot" && stage === "ready");
+      const position = stage === "finalizing"
+        ? finalizingPosition(run)
+        : stages.findIndex(([key]) => key === stage || key === "snapshot" && stage === "ready");
       if (position < 0) return index === 0 ? "error" : "pending";
       return index < position ? "done" : index === position ? "error" : "pending";
     }
-    if (run.status === "queued") return index === 0 ? "active" : "pending";
-    if (run.status === "parsing") return index === 0 ? "active" : "pending";
+    if (run.status === "queued" || run.status === "parsing") return index === 0 ? "active" : "pending";
     if (run.status === "downloading") return index === 0 ? "done" : index === 1 ? "active" : "pending";
     if (run.status === "finalizing") {
-      if (index < 2) return "done";
-      const stepKeys = ["metadata", "screenshots", "report", "torrent", "snapshot"];
-      const steps = run.state && run.state.steps || {};
-      for (let cursor = 0; cursor < stepKeys.length; cursor += 1) {
-        if (steps[stepKeys[cursor]] !== "done") {
-          const relative = index - 2;
-          if (relative < cursor) return "done";
-          return relative === cursor ? "active" : "pending";
-        }
-      }
-      return index === stages.length - 1 ? "active" : "done";
+      const position = finalizingPosition(run);
+      return index < position ? "done" : index === position ? "active" : "pending";
     }
     return "pending";
   }
@@ -144,7 +143,7 @@
     const head = node("div", null, "pipeline-current-head");
     const copy = node("div");
     copy.append(node("h3", current.title || `流程 ${current.id.slice(0, 8)}`));
-    copy.append(node("p", `${statuses[current.status] || current.status}${current.stage ? " · " + (stageNames[current.stage] || current.stage) : ""} · ${time(current.updated_at)}`, "muted"));
+    copy.append(node("p", `${statuses[current.status] || current.status}${current.stage ? " · " + (stageLabels[current.stage] || current.stage) : ""} · ${time(current.updated_at)}`, "muted"));
     head.append(copy, node("span", statuses[current.status] || current.status, `status-pill ${current.status}`));
     host.append(head, renderTimeline(current));
     const counts = current.item_counts || {};
