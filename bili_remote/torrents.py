@@ -128,6 +128,59 @@ def _parse_piece_length(value: str, total_size: int) -> int:
     size = int(match.group(1)) * (1024**exponent)
     if size < PIECE_MIN or size > PIECE_MAX or size & (size - 1):
         raise TorrentError("piece 大小必须是 16 KiB 到 16 MiB 之间的 2 的幂")
+
+
+def _decode_bytes(value: Any) -> str:
+    if isinstance(value, bytes):
+        try:
+            return value.decode("utf-8")
+        except UnicodeDecodeError:
+            return value.decode("latin-1", "replace")
+    return str(value or "")
+
+
+def parse_torrent_file(data: bytes) -> dict[str, Any]:
+    """Expose benign torrent metadata for the published-seed page."""
+    try:
+        decoded = bdecode(data)
+    except (ValueError, TypeError, IndexError) as exc:
+        raise TorrentError(f"种子文件解析失败：{exc}") from exc
+    if not isinstance(decoded, dict) or not isinstance(decoded.get(b"info"), dict):
+        raise TorrentError("种子文件缺少 info 区块")
+    info = decoded[b"info"]
+    name = _decode_bytes(info.get(b"name") or "")
+    if isinstance(info.get(b"files"), list):
+        files = info[b"files"]
+        total = 0
+        for entry in files:
+            if not isinstance(entry, dict):
+                continue
+            length = entry.get(b"length")
+            if isinstance(length, int):
+                total += length
+        file_count = len(files)
+    else:
+        length = info.get(b"length")
+        total = length if isinstance(length, int) else 0
+        file_count = 1
+    announce = _decode_bytes(
+        decoded.get(b"announce")
+        or (
+            decoded.get(b"announce-list")[0][0]
+            if isinstance(decoded.get(b"announce-list"), list)
+            and decoded[b"announce-list"]
+            and isinstance(decoded[b"announce-list"][0], list)
+            and decoded[b"announce-list"][0]
+            else ""
+        )
+    )
+    return {
+        "info_hash": hashlib.sha1(bencode(info)).hexdigest(),
+        "name": name,
+        "size_bytes": int(total),
+        "file_count": int(file_count),
+        "announce": announce,
+    }
     return size
 
 

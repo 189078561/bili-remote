@@ -5,7 +5,7 @@
   const taskLabels = {queued: "排队中", running: "运行中", completed: "已完成", failed: "失败", cancelled: "已取消", auth_required: "需要登录"};
   const tools = {screenshots: ["screenshot", "images"], report: ["report", "report"], bdinfo: ["bdinfo", "bdinfo"], torrent: ["torrent", "torrent"], upload: ["upload", "upload"]};
   const toolTypes = {screenshot:"screenshot", report:"v2_media_report", bdinfo:"v2_media_report", torrent:"torrent_build", upload:"image_upload"};
-  const receiptKey = "bili:workbench:tool-receipts:v1";
+  let toolReceipts = [];
   const val = field => field?.value ?? "";
   const key = task => `${task.kind}:${task.id}`;
   const node = (tag, text, className) => { const el = document.createElement(tag); if (text != null) el.textContent = text; if (className) el.className = className; return el; };
@@ -225,6 +225,9 @@
       this.matchedPoster = null;
       this.excludedPublishImages = new Set();
       this.buttonLabels = new WeakMap(); this.copyFeedback = new WeakMap(); this.dialogState = new WeakMap(); this.torrentIds = new Set();
+      this.torrents = new Map();
+      this.publication = null; this.publicationPipelineId = null; this.publicationOptions = null;
+      this.publicationPoll = null; this.publicationBusy = false;
       this.listen();
     }
     el(name) { return this.host.querySelector(`[data-wb="${name}"]`); }
@@ -249,6 +252,7 @@
       this.controls();
       await this.browser.init();
       await this.refreshTasks(true);
+      await this.restorePublication();
       return this;
     }
     async chooseMedia(items) {
@@ -320,6 +324,8 @@
           this.host.querySelectorAll("[data-preview-mode]").forEach(button => button.setAttribute("aria-pressed", String(button === previewMode)));
         }
         const copy = event.target.closest("[data-copy]"); if (copy) this.copy(copy.dataset.copy, copy);
+        const pubAction = event.target.closest("[data-pub-action]");
+        if (pubAction && !pubAction.disabled) this.runPublicationAction(pubAction.dataset.pubAction, pubAction);
         const action = event.target.closest("[data-action]");
         if (action && !action.disabled) this.run(action.dataset.action, action);
       }, opts);
@@ -349,6 +355,16 @@
       this.el("intro-dismiss").addEventListener("click", () => {
         this.clearIntroductionProposal();
         this.el("intro-status").textContent = "已保留当前简介。";
+      }, opts);
+      this.el("pub-reload").addEventListener("click", event => this.withButton(event.currentTarget, () => this.reloadPublication()), opts);
+      this.el("pub-submit").addEventListener("click", event => this.withButton(event.currentTarget, () => this.submitPublication()), opts);
+      document.addEventListener("app:view", event => {
+        if (event.detail?.view !== "publish") return;
+        const pipelineId = global.history?.state?.pipelineId || "";
+        if (!pipelineId) return;
+        this.publicationPipelineId = pipelineId;
+        this.el("pub-pipeline").value = pipelineId;
+        this.reloadPublication().catch(error => this.notice(error.message, true));
       }, opts);
       this.el("query").addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); this.run("search", this.button("search")); } }, opts);
       this.host.addEventListener("v2:naming-edited", () => {
@@ -1262,14 +1278,12 @@
     }
     static receipts() {
       try {
-        const entries = JSON.parse(global.sessionStorage.getItem(receiptKey) || "[]");
-        return Array.isArray(entries) ? entries.filter(entry => Number.isSafeInteger(entry?.id) &&
+        return Array.isArray(toolReceipts) ? toolReceipts.filter(entry => Number.isSafeInteger(entry?.id) &&
           entry.id > 0 && typeof entry.scope === "string" && Object.hasOwn(toolTypes, entry.type)).slice(-40) : [];
       } catch { return []; }
     }
     updateReceipts(transform) {
-      try { global.sessionStorage.setItem(receiptKey, JSON.stringify(transform(Workbench.receipts()).slice(-40))); }
-      catch { /* Storage may be disabled. Live dispatch is unaffected. */ }
+      toolReceipts = transform(Workbench.receipts()).slice(-40);
     }
     async restoreTools(epoch) {
       const scope = signature(this.resources), receipts = Workbench.receipts().filter(entry => entry.scope === scope);
@@ -1698,10 +1712,184 @@
       });
       this.el("images").replaceChildren(...figures);
     }
+    publicationChoices() {
+      return {
+        category: ["401", "402", "403", "404", "405", "406", "407", "408"],
+        medium: Array.from({length: 11}, (_, index) => String(index + 10)),
+        video: ["6", "7", "8", "9", "10", "11", "12", "14"],
+        audio: ["1", "2", "3", "5", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23"],
+        resolution: ["5", "6", "8", "9", "10", "11"],
+        team: ["1", "2", "4", "5"]
+      };
+    }
+    fillPublicationSelect(name, values, selected) {
+      const select = this.el(name);
+      select.replaceChildren(...values.map(value => new Option(value, value)));
+      if (selected != null && values.includes(String(selected))) select.value = String(selected);
+      else if (values.length) select.value = values[0];
+    }
+    resetPublicationPoll() {
+      this.cancelTimer(this.publicationPoll);
+      this.publicationPoll = null;
+    }
+    async restorePublication() {
+      const choices = this.publicationChoices();
+      this.fillPublicationSelect("pub-category", choices.category);
+      this.fillPublicationSelect("pub-medium", choices.medium);
+      this.fillPublicationSelect("pub-video-codec", choices.video);
+      this.fillPublicationSelect("pub-audio-codec", choices.audio);
+      this.fillPublicationSelect("pub-resolution", choices.resolution);
+      this.fillPublicationSelect("pub-team", choices.team);
+      const pipelineId = global.history?.state?.pipelineId || "";
+      if (!pipelineId) { this.renderPublication(); return; }
+      this.publicationPipelineId = pipelineId;
+      this.el("pub-pipeline").value = pipelineId;
+      try { await this.loadPublicationOptions(); }
+      catch (error) { this.el("pub-message").textContent = error.message; this.notice(`发布资料读取失败：${error.message}`, true); this.renderPublication(); }
+    }
+    async reloadPublication() {
+      if (!this.publicationPipelineId) {
+        this.el("pub-message").textContent = "请从首页的自动流程点“打开发种工作台”进入。";
+        return;
+      }
+      await this.loadPublicationOptions(true);
+      this.notice("发布资料已刷新");
+    }
+    async loadPublicationOptions(reload = false) {
+      if (!this.publicationPipelineId) return;
+      const options = await this.api.publicationOptions(this.publicationPipelineId);
+      if (this.destroyed) return;
+      this.publicationOptions = options;
+      const keepManual = reload && this.publication;
+      const snapshot = options.snapshot || {};
+      const defaults = options.defaults || {};
+      const torrents = options.torrents || [], downloaders = options.downloaders || [];
+      const torrentSelect = this.el("pub-torrent"), downloaderSelect = this.el("pub-downloader");
+      torrentSelect.replaceChildren(...(torrents.length ? torrents.map(item => new Option(item.name || `${item.id}.torrent`, String(item.id))) : [new Option("暂无可用种子", "")]));
+      downloaderSelect.replaceChildren(...(downloaders.length ? downloaders.map(item => new Option(`${item.name}${item.is_default ? "（默认做种）" : ""}`, String(item.id))) : [new Option("暂无可用下载器", "")]));
+      if (defaults.downloader_id != null) downloaderSelect.value = String(defaults.downloader_id);
+      else if (downloaders.length) downloaderSelect.value = String(downloaders.find(item => item.is_default)?.id || downloaders[0].id);
+      if (torrents.length) torrentSelect.value = String(torrents[0].id);
+      this.fillPublicationSelect("pub-category", this.publicationChoices().category, defaults.category);
+      this.fillPublicationSelect("pub-medium", this.publicationChoices().medium, defaults.medium);
+      this.fillPublicationSelect("pub-video-codec", this.publicationChoices().video, defaults.video_codec);
+      this.fillPublicationSelect("pub-audio-codec", this.publicationChoices().audio, defaults.audio_codec);
+      this.fillPublicationSelect("pub-resolution", this.publicationChoices().resolution, defaults.resolution);
+      this.fillPublicationSelect("pub-team", this.publicationChoices().team, defaults.team);
+      if (!keepManual) {
+        this.el("pub-title").value = snapshot.release_title || "";
+        this.el("pub-subtitle").value = snapshot.subtitle || "";
+        this.el("pub-description").value = snapshot.description || "";
+        this.el("pub-source-url").value = options.pipeline?.source_url || "";
+        this.el("pub-tags").value = "";
+        this.el("pub-confirm").checked = false;
+      }
+      this.el("pub-pipeline").value = this.publicationPipelineId;
+      this.publication = options.publication || null;
+      this.renderPublication();
+      if (this.publication && ["queued", "uploading", "uploaded"].includes(this.publication.status)) this.schedulePublicationPoll();
+    }
+    publicationLabel(status) {
+      return {queued: "待发布 / 排队中", uploading: "上传中", uploaded: "已发布，等待做种", seeding: "做种中", seed_failed: "已发布，做种失败", failed: "发布失败", auth_required: "需要登录", needs_review: "需要核对"}[status] || status || "待确认发布";
+    }
+    publicationButton(label, action, primary = false) {
+      const button = node("button", label, primary ? "wb-primary" : null);
+      button.type = "button"; button.dataset.pubAction = action;
+      return button;
+    }
+    renderPublication() {
+      const publication = this.publication, message = this.el("pub-message"), result = this.el("pub-result"), status = this.el("pub-status");
+      status.textContent = this.publicationLabel(publication?.status);
+      status.className = `wb-match-status${publication ? ` status-${publication.status}` : ""}`;
+      this.el("pub-resolve-field").hidden = !publication || !["needs_review", "auth_required"].includes(publication.status);
+      if (!publication) {
+        result.hidden = true; result.replaceChildren();
+        this.el("pub-submit").disabled = !this.publicationPipelineId || this.publicationBusy;
+        return;
+      }
+      result.hidden = false; result.replaceChildren();
+      result.append(node("strong", this.publicationLabel(publication.status)));
+      if (publication.hdv_url) {
+        const link = node("a", "打开 HDV 发布页"); link.href = publication.hdv_url; link.target = "_blank"; link.rel = "noopener noreferrer"; result.append(link);
+      }
+      if (publication.error) result.append(node("p", publication.error, "form-error"));
+      const warnings = publication.warnings || [];
+      if (warnings.length) result.append(node("p", warnings.slice(0, 2).join("；"), "wb-note"));
+      const actions = node("div", null, "wb-task-actions");
+      if (["failed", "auth_required"].includes(publication.status) && !publication.hdv_url) actions.append(this.publicationButton("重试上传", "retry", true));
+      if (["uploaded", "seed_failed"].includes(publication.status)) actions.append(this.publicationButton("重试做种", "retry-seed", true));
+      if (["needs_review", "auth_required"].includes(publication.status)) actions.append(this.publicationButton("重新解析官方种子", "resolve"));
+      if (publication.status === "auth_required") actions.append(this.publicationButton("立即同步 CookieCloud", "sync"));
+      if (actions.children.length) result.append(actions);
+      const inProgress = ["queued", "uploading", "uploaded"].includes(publication.status);
+      this.el("pub-submit").disabled = inProgress || this.publicationBusy || !this.publicationPipelineId;
+    }
+    publicationPayload() {
+      const tags = this.el("pub-tags").value.split(/[\n,，]+/).map(item => item.trim()).filter(Boolean);
+      return {
+        pipeline_id: this.publicationPipelineId,
+        torrent_build_id: Number(this.el("pub-torrent").value),
+        downloader_id: Number(this.el("pub-downloader").value),
+        title: this.el("pub-title").value.trim(),
+        subtitle: this.el("pub-subtitle").value.trim(),
+        description: this.el("pub-description").value.trim(),
+        source_url: this.el("pub-source-url").value.trim(),
+        category: this.el("pub-category").value,
+        medium: this.el("pub-medium").value,
+        video_codec: this.el("pub-video-codec").value,
+        audio_codec: this.el("pub-audio-codec").value,
+        resolution: this.el("pub-resolution").value,
+        team: this.el("pub-team").value,
+        tags
+      };
+    }
+    async submitPublication() {
+      if (this.publicationBusy) return;
+      this.el("pub-message").textContent = "";
+      if (!this.publicationPipelineId) { this.el("pub-message").textContent = "请从首页的自动流程进入发种工作台。"; return; }
+      if (!this.el("pub-confirm").checked) { this.el("pub-message").textContent = "请先勾选确认，后台才会开始上传和做种。"; return; }
+      const payload = this.publicationPayload();
+      if (!payload.torrent_build_id) { this.el("pub-message").textContent = "请选择种子文件；如果没有种子，请先在上方制作种子。"; return; }
+      if (!payload.downloader_id) { this.el("pub-message").textContent = "请先在设置中添加并启用 qBittorrent 下载器。"; return; }
+      if (!payload.title) { this.el("pub-message").textContent = "主标题不能为空。"; return; }
+      this.publicationBusy = true; this.el("pub-submit").disabled = true;
+      try {
+        this.publication = await this.api.createPublication(payload);
+        this.el("pub-message").textContent = "发布任务已提交，后台会自动上传 HDV、解析官方种子并加入 qBittorrent。";
+        this.renderPublication(); this.schedulePublicationPoll();
+      } catch (error) { this.el("pub-message").textContent = error.message; this.notice(error.message, true); }
+      finally { this.publicationBusy = false; this.renderPublication(); }
+    }
+    async runPublicationAction(action, button) {
+      if (!this.publication) return;
+      this.el("pub-message").textContent = "";
+      await this.withButton(button, async () => {
+        if (action === "sync") { await this.api.cookiecloudSync(); this.notice("CookieCloud 已同步"); return; }
+        if (action === "resolve") {
+          const url = this.el("pub-hdv-url").value.trim();
+          if (!url) throw new Error("请填写 HDV 详情页链接");
+          this.publication = await this.api.resolvePublication(this.publication.id, url);
+        } else if (action === "retry") this.publication = await this.api.retryPublication(this.publication.id);
+        else if (action === "retry-seed") this.publication = await this.api.retryPublicationSeed(this.publication.id);
+        if (action !== "sync") { this.renderPublication(); this.schedulePublicationPoll(); }
+      });
+    }
+    schedulePublicationPoll() {
+      this.resetPublicationPoll();
+      if (!this.publication || !["queued", "uploading", "uploaded"].includes(this.publication.status)) return;
+      this.publicationPoll = this.later(async () => {
+        this.publicationPoll = null;
+        if (this.destroyed || !this.publication) return;
+        try { this.publication = await this.api.publication(this.publication.id); this.renderPublication(); }
+        catch (error) { this.el("pub-message").textContent = `发布状态读取失败：${error.message}`; }
+        this.schedulePublicationPoll();
+      }, 3000);
+    }
     renderTorrent(record) {
       const id = String(record.id || "");
       if (!id || this.torrentIds.has(id)) return;
       this.torrentIds.add(id);
+      this.torrents.set(id, record);
       const card = node("article", null, "wb-torrent-result"), link = node("a", "下载种子");
       link.href = `/api/torrents/${encodeURIComponent(record.id)}/file`;
       card.append(node("strong", record.output_relative_path?.split("/").at(-1) || record.filename || record.name || ".torrent"), node("p", Number.isFinite(record.size) ? formatSize(record.size) : ""), link);
@@ -1801,7 +1989,7 @@
       }, 1200);
       this.copyFeedback.set(button, {label, timer});
     }
-    destroy() { this.destroyed = true; this.epoch++; this.closeDialog(this.el("image-dialog"), false); this.closeDialog(this.el("task-log-dialog"), false); this.abort.abort(); this.timers.forEach(clearTimeout); this.timers.clear(); this.browser?.destroy(); this.context = null; this.resources = []; this.fields = {release_title: "", subtitle: "", overview: ""}; this.content = ""; this.tasks.clear(); this.jobs.clear(); }
+    destroy() { this.destroyed = true; this.epoch++; this.resetPublicationPoll(); this.closeDialog(this.el("image-dialog"), false); this.closeDialog(this.el("task-log-dialog"), false); this.abort.abort(); this.timers.forEach(clearTimeout); this.timers.clear(); this.browser?.destroy(); this.context = null; this.resources = []; this.fields = {release_title: "", subtitle: "", overview: ""}; this.content = ""; this.tasks.clear(); this.jobs.clear(); this.torrents.clear(); }
   }
   global.BiliWorkbench = {mount: async (host, options) => { instances.get(host)?.destroy(); const app = new Workbench(host, options); instances.set(host, app); return app.init(); }, Workbench, resourceRef: ref};
 })(window);

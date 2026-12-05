@@ -1,0 +1,29 @@
+#cookiecloud-view .product-heading { margin-bottom: 22px; }
+
+.cookiecloud-card { max-width: 760px; padding: 18px; }
+
+.cookiecloud-status {
+  display: grid;
+  gap: 1px;
+  margin: 0 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.cookiecloud-status > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--surface);
+}
+
+.cookiecloud-status dt { color: var(--muted); font-size: 12px; }
+.cookiecloud-status dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+
+@media (max-width: 640px) {
+  .cookiecloud-card { padding: 14px; }
+  .cookiecloud-status > div { grid-template-columns: 1fr; gap: 3px; }
+}

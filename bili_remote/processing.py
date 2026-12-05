@@ -24,6 +24,7 @@ from .workspace import ScanSummary, WorkspaceError, resolve_workspace_path, scan
 
 TASK_TYPES = {
     "v2_rename_apply", "v2_rename_undo", "v2_media_probe", "v2_media_report",
+    "v2_pt_publish",
     "torrent_build",
     "release_report",
     "image_upload",

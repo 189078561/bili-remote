@@ -28,7 +28,9 @@ const BUSINESS_VIEWS = new Set([
   "screenshots",
   "release-info",
   "torrents",
-  "publish"
+  "publish",
+  "seeds",
+  "cookiecloud"
 ]);
 
 function businessView(value, fallback = "home") {
@@ -120,17 +122,17 @@ function switchAppView(name) {
   document.querySelector("#settings-entry").classList.toggle("active", name === "settings");
   document.querySelector("#app-tools summary")?.classList.toggle(
     "active",
-    ["files", "download", "publish"].includes(name)
+    ["files", "download", "publish", "seeds", "cookiecloud"].includes(name)
   );
   document.dispatchEvent(new CustomEvent("app:view", {detail: {view: name}}));
   if (name === "settings" && window.SettingsPage) window.SettingsPage.load();
   if (legacyTool) setTimeout(() => window.FileTools?.open(legacyTool), 0);
 }
 
-function openBusinessView(name, {push = true} = {}) {
+function openBusinessView(name, {push = true, state = {}} = {}) {
   if (!BUSINESS_VIEWS.has(name)) return;
   if (currentView === "settings" && window.SettingsPage && !window.SettingsPage.confirmLeave()) return;
-  if (push) window.history.pushState({view: name}, "", "/");
+  if (push) window.history.pushState({view: name, ...state}, "", "/");
   switchAppView(name);
 }
 

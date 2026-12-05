@@ -170,6 +170,36 @@
     <div class="wb-preview-body" tabindex="0" aria-label="发布预览正文"><div data-wb="effect" hidden><iframe data-wb="html-preview" title="HTML 发布效果" sandbox="" referrerpolicy="no-referrer" hidden></iframe><div data-wb="rich-preview" class="wb-rich-preview" aria-label="发布效果"></div></div><div data-wb="source"><pre data-wb="output" tabindex="0" aria-label="完整发布内容"></pre></div></div>
     <footer class="wb-preview-footer"><span data-wb="validation" role="status">选择资源后自动组合</span></footer>
       </section>
+      <section class="wb-publication" id="wb-publication" aria-labelledby="wb-publication-title">
+        <div class="wb-section-heading"><h2 id="wb-publication-title">发布到 HDV 并做种</h2><span class="wb-match-status" data-wb="pub-status">未关联自动流程</span></div>
+        <p class="wb-note" data-wb="pub-help">从首页“打开发种工作台”进入时会自动带出流程资料。只有勾选确认后，后台才会上传 HDV，并把官方种子加入 qBittorrent 做种。</p>
+        <div class="wb-inline wb-publication-source">
+          <label>自动流程<input data-wb="pub-pipeline" readonly placeholder="未关联自动流程"></label>
+          <button type="button" data-wb="pub-reload">重新读取发布资料</button>
+        </div>
+        <div class="wb-name-controls wb-publish-fields">
+          <label>种子文件<select data-wb="pub-torrent"><option value="">暂无可用种子</option></select></label>
+          <label>qBittorrent 下载器<select data-wb="pub-downloader"><option value="">暂无可用下载器</option></select></label>
+          <label>分类<select data-wb="pub-category"></select></label>
+          <label>介质<select data-wb="pub-medium"></select></label>
+          <label>视频编码<select data-wb="pub-video-codec"></select></label>
+          <label>音频编码<select data-wb="pub-audio-codec"></select></label>
+          <label>分辨率<select data-wb="pub-resolution"></select></label>
+          <label>制作组<select data-wb="pub-team"></select></label>
+        </div>
+        <div class="wb-field"><label for="wb-pub-title">主标题</label><textarea id="wb-pub-title" data-wb="pub-title" rows="1" maxlength="300" placeholder="从发布资料带出，也可以直接修改"></textarea></div>
+        <div class="wb-field"><label for="wb-pub-subtitle">副标题</label><textarea id="wb-pub-subtitle" data-wb="pub-subtitle" rows="1" maxlength="500" placeholder="从发布资料带出"></textarea></div>
+        <div class="wb-field"><label for="wb-pub-description">简介</label><textarea id="wb-pub-description" data-wb="pub-description" rows="8" maxlength="400000" placeholder="支持 BBCode，默认使用自动流程生成的简介"></textarea></div>
+        <div class="wb-inline">
+          <label>来源链接<input data-wb="pub-source-url" maxlength="500" placeholder="可留空"></label>
+          <label>标签<input data-wb="pub-tags" maxlength="400" placeholder="用逗号分隔，可留空"></label>
+        </div>
+        <label class="wb-publication-confirm"><input type="checkbox" data-wb="pub-confirm"> 我已核对标题、简介和种子，确认上传 HDV 并加入 qBittorrent 做种。</label>
+        <div class="wb-actions"><button type="button" class="wb-primary" data-wb="pub-submit">确认发布到 HDV 并做种</button></div>
+        <p class="wb-note" data-wb="pub-message" role="status"></p>
+        <div data-wb="pub-result" class="wb-publication-result" hidden></div>
+        <label data-wb="pub-resolve-field" hidden>HDV 详情页链接<input data-wb="pub-hdv-url" maxlength="500" placeholder="https://hdvideo.top/details.php?id=…"></label>
+      </section>
       <details class="wb-tasks"><summary>后台任务 <span data-wb="task-count">0</span></summary><p data-wb="task-status" class="wb-note"></p><div data-wb="tasks"></div></details>
     </div>
     <footer class="wb-page-footer"><span>发布内容不保存为草稿</span></footer>

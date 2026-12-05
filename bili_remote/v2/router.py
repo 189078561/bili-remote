@@ -125,6 +125,10 @@ def register(app,services):
     app.include_router(
         pipeline_router(runtime, authenticate=authenticate, csrf=csrf)
     )
+    from .publications_router import create_router as publications_router
+    app.include_router(
+        publications_router(runtime, authenticate=authenticate, csrf=csrf)
+    )
 
     # Module routers validate dictionaries internally for standalone compatibility.
     # Publish their shared context types in the assembled application's OpenAPI.

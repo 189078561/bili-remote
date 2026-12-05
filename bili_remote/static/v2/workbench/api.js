@@ -41,6 +41,15 @@
     introduction(body) { return this.request("/api/v2/publishing/introduction", body); }
     introductionOptions(body) { return this.request("/api/v2/publishing/introduction/options", body); }
     compose(body) { return this.request("/api/v2/publishing/preview", body); }
+    cookiecloudStatus() { return this.request("/api/v2/cookiecloud/status"); }
+    cookiecloudSync() { return this.request("/api/v2/cookiecloud/sync", {}); }
+    publicationOptions(pipelineId) { return this.request("/api/v2/pt/publish-options", {pipeline_id: pipelineId}); }
+    createPublication(body) { return this.request("/api/v2/pt/publications", body); }
+    publications(params = {}) { return this.request("/api/v2/pt/publications?" + new URLSearchParams(params)); }
+    publication(id) { return this.request(`/api/v2/pt/publications/${encodeURIComponent(id)}`); }
+    retryPublication(id) { return this.request(`/api/v2/pt/publications/${encodeURIComponent(id)}/retry`, {}); }
+    retryPublicationSeed(id) { return this.request(`/api/v2/pt/publications/${encodeURIComponent(id)}/retry-seed`, {}); }
+    resolvePublication(id, hdvUrl) { return this.request(`/api/v2/pt/publications/${encodeURIComponent(id)}/resolve`, {hdv_url: hdvUrl}); }
     async tasks() {
       if (this.tasksMode === "legacy") return (await this.request("/api/tasks?limit=100")).map(task => this.legacyTask(task));
       try { const result = await this.request("/api/v2/tasks?limit=100&offset=0"); this.tasksMode = "v2"; return result.items; }

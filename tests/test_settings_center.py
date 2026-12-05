@@ -8,6 +8,7 @@ from bili_remote.settings_registry import (
     DEFINITIONS_BY_KEY,
     GROUPS,
     RUNTIME_DEFINITIONS,
+    SECRET_SETTING_KEYS,
     SOURCE_DEFAULTS,
     all_definitions,
 )
@@ -31,6 +32,8 @@ def test_settings_registry_has_unique_complete_definitions(settings) -> None:
         "general",
         "files",
         "downloads",
+        "downloaders",
+        "account",
         "rename",
         "collage",
         "image_host",
@@ -134,9 +137,13 @@ def test_settings_schema_and_responses_do_not_leak_credentials(settings) -> None
             lowered = response.text.lower()
             assert "app_secret" not in lowered
             assert "admin_password" not in lowered
-            assert "cookie" not in lowered
+            assert "cookies_encrypted" not in lowered
+            assert "cookie_data" not in lowered
             assert "csrf" not in lowered
             assert "bearer" not in lowered
+        assert "hdv_sync_secret" not in payload["values"]
+        assert "hdv_sync_secret" in SECRET_SETTING_KEYS
+        assert payload["secrets_configured"]["hdv_sync_secret"] is False
 
 
 def test_settings_reject_unknown_or_invalid_values_without_partial_write(settings) -> None:

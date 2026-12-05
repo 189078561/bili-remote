@@ -635,6 +635,110 @@ DOWNLOAD_GROUP = SettingGroup(
     ),
 )
 
+DOWNLOADER_GROUP = SettingGroup(
+    "downloaders",
+    "下载器",
+    "管理可选的 qBittorrent 实例；连接测试和保存相互独立，不会自动向下载器添加种子。",
+    (
+        SettingSection(
+            "connections",
+            "qBittorrent 下载器",
+            "支持多个下载器。密码单独加密保存，编辑时留空表示保留原密码。",
+            renderer="downloaders",
+        ),
+    ),
+)
+
+ACCOUNT_GROUP = SettingGroup(
+    "account",
+    "账号与发布",
+    "配置 HDV 站点凭据同步、发布默认值和 QQ 通知预留项。",
+    (
+        SettingSection(
+            "site-sync",
+            "HDV 站点凭据同步",
+            "通过 CookieCloud 获取 HDV 登录凭据。端到端密码单独加密保存，接口不会回显。",
+            (
+                SettingDefinition(
+                    "hdv_sync_url",
+                    "CookieCloud 地址",
+                    "text",
+                    "",
+                    "例如 http://192.168.1.10:8088。只支持 HTTP 或 HTTPS。",
+                    placeholder="http://192.168.1.10:8088",
+                ),
+                SettingDefinition(
+                    "hdv_sync_key",
+                    "CookieCloud KEY",
+                    "text",
+                    "",
+                    "CookieCloud 中为 HDV 保存的同步 KEY。",
+                ),
+                SettingDefinition(
+                    "hdv_sync_secret",
+                    "端到端密码",
+                    "password",
+                    "",
+                    "与 CookieCloud 扩展中设置的端到端密码一致；留空表示保留已保存的值。",
+                    sensitive=True,
+                ),
+                SettingDefinition(
+                    "hdv_sync_timeout_seconds",
+                    "同步超时",
+                    "number",
+                    20,
+                    "读取 CookieCloud 的超时时间。",
+                    minimum=5,
+                    maximum=120,
+                    step=1,
+                    unit="秒",
+                ),
+            ),
+        ),
+        SettingSection(
+            "publish-defaults",
+            "发布默认值",
+            "这些默认值只作为发种工作台的初始值，提交前仍需人工确认。",
+            (
+                SettingDefinition(
+                    "pt_default_team",
+                    "默认制作组",
+                    "select",
+                    "1",
+                    "HDV 上传表单使用的默认制作组。",
+                    choices=(
+                        ("1", "制作组 1"),
+                        ("2", "制作组 2"),
+                        ("4", "制作组 4"),
+                        ("5", "制作组 5"),
+                    ),
+                ),
+            ),
+        ),
+        SettingSection(
+            "qq",
+            "QQ 通知（预留）",
+            "仅保存配置，当前版本不会启动机器人或发送消息。",
+            (
+                SettingDefinition(
+                    "pt_qq_enabled",
+                    "启用 QQ 通知",
+                    "switch",
+                    False,
+                    "预留开关；当前版本不会建立连接。",
+                ),
+                SettingDefinition(
+                    "pt_qq_group",
+                    "QQ 群号",
+                    "text",
+                    "",
+                    "预留群号，当前版本不会使用。",
+                ),
+            ),
+        ),
+    ),
+)
+
 RENAME_GROUP = SettingGroup(
     "rename",
     "剧集重命名",
@@ -1260,6 +1364,8 @@ GROUPS = (
     GENERAL_GROUP,
     FILE_GROUP,
     DOWNLOAD_GROUP,
+    DOWNLOADER_GROUP,
+    ACCOUNT_GROUP,
     RENAME_GROUP,
     COLLAGE_GROUP,
     IMAGE_HOST_GROUP,

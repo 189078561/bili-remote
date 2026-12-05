@@ -78,18 +78,18 @@ def test_old_database_upgrades_preserves_data_and_backs_up(settings) -> None:
     versions = [row["version"] for row in database.fetch_all(
         "SELECT version FROM schema_migrations ORDER BY version"
     )]
-    assert versions == [1, 2, 3, 4, 5, 6, 7]
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     assert database.get_auth()["account_name"] == "Tester"
     assert database.get_job(1)["status"] == "completed"
     assert database.list_history()[0]["title"] == "Existing"
     assert database.list_naming_profiles()
     backups = list((settings.data_dir / "backups").glob("bili-remote-schema-v*.sqlite3"))
     assert {path.name.split("-schema-")[1].split("-")[0] for path in backups} == {
-        "v3",
-        "v4",
-        "v5",
         "v6",
         "v7",
+        "v8",
+        "v9",
+        "v10",
     }
 
     before = {path.name for path in backups}
@@ -111,7 +111,7 @@ def test_failed_migration_does_not_record_version(settings, monkeypatch) -> None
     monkeypatch.setattr(
         database_module,
         "MIGRATIONS",
-        ((8, "broken", "CREATE TABLE broken_table(id INTEGER); INVALID SQL;"),),
+        ((11, "broken", "CREATE TABLE broken_table(id INTEGER); INVALID SQL;"),),
     )
     database = Database(settings.database_path)
     try:
@@ -124,5 +124,5 @@ def test_failed_migration_does_not_record_version(settings, monkeypatch) -> None
         row["version"]
         for row in database.fetch_all("SELECT version FROM schema_migrations")
     }
-    assert 8 not in versions
-    assert list((settings.data_dir / "backups").glob("bili-remote-schema-v8-*.sqlite3"))
+    assert 11 not in versions
+    assert list((settings.data_dir / "backups").glob("bili-remote-schema-v11-*.sqlite3"))

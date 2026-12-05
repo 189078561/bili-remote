@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -521,6 +522,94 @@ MIGRATIONS: tuple[tuple[int, str, str], ...] = (
             created_at TEXT NOT NULL
         );
     """),
+    (8, "downloaders", """
+        CREATE TABLE IF NOT EXISTS downloaders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'qbittorrent' CHECK (
+                kind IN ('qbittorrent')
+            ),
+            host TEXT NOT NULL,
+            username TEXT NOT NULL DEFAULT '',
+            password_encrypted TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT '',
+            save_path TEXT NOT NULL DEFAULT '',
+            paused INTEGER NOT NULL DEFAULT 0,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            timeout_seconds INTEGER NOT NULL DEFAULT 15,
+            path_mappings_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_downloaders_created
+            ON downloaders(created_at, id);
+    """),
+    (9, "pt_publications", """
+        ALTER TABLE downloaders ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX IF NOT EXISTS idx_downloaders_default
+            ON downloaders(is_default, enabled, id);
+        CREATE TABLE IF NOT EXISTS pt_site_credentials (
+            site TEXT PRIMARY KEY,
+            credential_encrypted TEXT NOT NULL DEFAULT '',
+            last_sync_at TEXT,
+            last_status TEXT NOT NULL DEFAULT 'never',
+            last_error TEXT,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS pt_publications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            pipeline_id TEXT NOT NULL REFERENCES pipeline_runs(id) ON DELETE CASCADE,
+            torrent_build_id INTEGER NOT NULL REFERENCES torrent_builds(id),
+            downloader_id INTEGER REFERENCES downloaders(id) ON DELETE SET NULL,
+            status TEXT NOT NULL CHECK (
+                status IN (
+                    'queued','uploading','uploaded','seeding',
+                    'seed_failed','failed','auth_required','needs_review'
+                )
+            ),
+            hdv_url TEXT NOT NULL DEFAULT '',
+            official_torrent_path TEXT NOT NULL DEFAULT '',
+            error TEXT,
+            warnings_json TEXT NOT NULL DEFAULT '[]',
+            input_json TEXT NOT NULL DEFAULT '{}',
+            result_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            finished_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_pt_publications_pipeline
+            ON pt_publications(pipeline_id, updated_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_pt_publications_status
+            ON pt_publications(status, updated_at DESC);
+    """),
+    (10, "pt_seed_records", """
+        ALTER TABLE pt_publications ADD COLUMN site TEXT NOT NULL DEFAULT 'hdv';
+        ALTER TABLE pt_publications ADD COLUMN site_name TEXT NOT NULL DEFAULT 'HDV';
+        CREATE INDEX IF NOT EXISTS idx_pt_publications_site
+            ON pt_publications(site, updated_at DESC, id DESC);
+        CREATE TABLE IF NOT EXISTS pt_seed_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            publication_id INTEGER NOT NULL REFERENCES pt_publications(id) ON DELETE CASCADE,
+            downloader_id INTEGER REFERENCES downloaders(id) ON DELETE SET NULL,
+            downloader_name TEXT NOT NULL DEFAULT '',
+            downloader_host TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'seeding',
+            info_hash TEXT NOT NULL DEFAULT '',
+            filename TEXT NOT NULL DEFAULT '',
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            file_count INTEGER NOT NULL DEFAULT 0,
+            announce TEXT NOT NULL DEFAULT '',
+            save_path TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT '',
+            paused INTEGER NOT NULL DEFAULT 0,
+            error TEXT,
+            torrent_path TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_pt_seed_records_publication
+            ON pt_seed_records(publication_id, updated_at DESC, id DESC);
+    """),
 )
 
 
@@ -562,6 +651,13 @@ DEFAULT_SETTINGS = {
     "qbittorrent_save_path": "",
     "qbittorrent_paused": "false",
     "qbittorrent_timeout_seconds": "15",
+    "hdv_sync_url": "",
+    "hdv_sync_key": "",
+    "hdv_sync_secret": "",
+    "hdv_sync_timeout_seconds": "20",
+    "pt_default_team": "1",
+    "pt_qq_enabled": "false",
+    "pt_qq_group": "",
     "release_info_default_format": "markdown",
     "release_info_include_mediainfo": "true",
 }
@@ -651,7 +747,13 @@ class Database:
         finally:
             destination.close()
             source.close()
-        backups = sorted(backup_dir.glob("bili-remote-schema-v*.sqlite3"))
+        def backup_order(path: Path) -> tuple[int, str]:
+            match = re.match(r"bili-remote-schema-v(\d+)-", path.name)
+            return (int(match.group(1)) if match else 0, path.name)
+
+        backups = sorted(
+            backup_dir.glob("bili-remote-schema-v*.sqlite3"), key=backup_order
+        )
         for old in backups[:-5]:
             try:
                 old.unlink()

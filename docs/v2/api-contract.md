@@ -124,3 +124,22 @@ PT-Gen 当前本地代码使用配置的 ptgen_url；若末段是 /info，则搜
 分享入口：`GET /share?title=&text=&url=` 从参数中提取第一个 B 站链接。未登录时渲染登录页并携带 `next`，登录后回到分享页；已登录时在 HTML 中写入 `share-url` meta，前端切到首页并自动创建流水线。无可识别链接返回 303 到 `/`。`/share` 自身是只读 GET，不在服务端写库，也不因刷新重复创建流程（前端提交后清理 meta 和历史记录）。
 
 `share_target` 配置位于 `/static/manifest.webmanifest`，Service Worker `/sw.js` 只做网络优先的空缓存策略，不缓存 HTML、API、媒体或发布资料。
+
+## CookieCloud 与自动发种接口（已实现）
+
+所有接口沿用现有会话 Cookie；写操作要求 `X-CSRF-Token`。错误使用 V2 统一 `detail` 对象，配置缺失或站点凭据缺失返回 422，远端正向失败返回 502，状态不允许操作返回 409，记录不存在返回 404。响应不返回 Cookie、端到端密码、加密密文或官方种子本地路径。
+
+| 方法/路径 | 请求 | 返回/职责 |
+| --- | --- | --- |
+| GET /api/v2/cookiecloud/status | 无 | `{site,configured,credential_configured,last_sync_at,last_status,last_error,updated_at}`；只报告配置与同步状态 |
+| POST /api/v2/cookiecloud/sync | 空对象 | 立即读取 CookieCloud 并保存 HDV 凭据；成功后返回最新状态；失败保留上次成功凭据 |
+| POST /api/v2/pt/publish-options | `{pipeline_id}` | 返回流程快照默认值、可用种子、启用下载器、默认发布选项和最近一次发布记录 |
+| POST /api/v2/pt/publications | 流程、种子、下载器、主副标题、简介、分类和媒体参数、标签、暂停开关 | 202 创建发布并进入后台任务；同一流程上传中或已上传时返回 409 |
+| GET /api/v2/pt/publications | `pipeline_id?/status?/site?/limit<=200` | `{items:[publication...]}`，按更新时间倒序；`site` 当前支持 `hdv` |
+| GET /api/v2/pt/publications/{id} | 无 | 单条发布状态、HDV 链接、warning、错误和下载器结果；不含 Cookie 与种子路径 |
+| GET /api/v2/pt/seeds | `publication_id?/limit<=200` | `{items:[seed...]}`，返回发布站点、上传状态、官方种子参数、下载器和做种状态；不含 Cookie、密钥与本地种子路径 |
+| POST /api/v2/pt/publications/{id}/retry | 空对象 | 仅上传失败或登录失效且尚未上传时重新入队 |
+| POST /api/v2/pt/publications/{id}/retry-seed | 空对象 | 已上传但做种失败时只重试加入 qBittorrent |
+| POST /api/v2/pt/publications/{id}/resolve | `{hdv_url}` | 核对或替换 HDV 详情页，清空旧官方种子并重新解析、做种 |
+
+发布执行顺序：同步 CookieCloud（失败时回退上次成功凭据）→ 上传种子到 HDV → 从详情页解析官方种子（落盘 0600）→ 使用发布记录中的下载器加入 qBittorrent。多标签按重复的 `tags[4][]` 表单字段提交。成功加入下载器、无可用下载器或做种失败时均写入 `pt_seed_records`，供“已发布种子”页面查看；种子记录只暴露文件名、Info Hash、大小、文件数、Tracker、保存路径、分类和下载器地址，不暴露本地种子路径或站点凭据。

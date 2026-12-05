@@ -99,7 +99,7 @@ flowchart TD
 
 ## 自动流水线（codex/pipeline-v2 已实现）
 
-首页工作台把原来的多步手工操作收敛为一条链路：粘贴链接或通过 PWA 分享进入 `/share`，后台依次执行解析、批量下载、资料匹配、截图、媒体报告、制种，最后保存只读发布快照。用户只负责粘贴与查看；PT 提交和 qBittorrent 添加仍然人工确认。
+首页工作台把原来的多步手工操作收敛为一条链路：粘贴链接或通过 PWA 分享进入 `/share`，后台依次执行解析、批量下载、资料匹配、截图、媒体报告、制种，最后保存只读发布快照。用户在发种工作台确认一次发布资料后，后台自动同步 CookieCloud 凭据、上传 HDV、解析官方种子并加入 qBittorrent 做种；上传与做种结果在首页流程卡片和发种工作台中持续可见。
 
 实现位于 `bili_remote/v2/pipeline/`：
 
@@ -114,4 +114,6 @@ flowchart TD
 
 状态机：`queued → parsing → downloading → finalizing → ready`；失败进入 `needs_action`（可重试）或 `failed`，用户取消进入 `cancelled`。`finalizing` 内部步骤为 `metadata → screenshots → report → torrent → snapshot`，每步完成后写入 `state_json.steps`，因此任务超时或进程重启后不会重复执行已完成步骤。
 
-失败隔离：单个下载条目失败不会阻塞其他条目；资料匹配、截图或报告失败会记录 warning 并继续，只有无法生成发布快照或无法创建种子时才进入 `needs_action`。自动流程不自动改名、不移动文件、不覆盖目标、不向 PT 站提交、不添加 qBittorrent。发布快照只写一次（`INSERT OR IGNORE`），后续重试不会覆盖已保存内容。
+失败隔离：单个下载条目失败不会阻塞其他条目；资料匹配、截图或报告失败会记录 warning 并继续，只有无法生成发布快照或无法创建种子时才进入 `needs_action`。自动流程不自动改名、不移动文件、不覆盖目标；只有用户在发种工作台勾选确认后，才上传 HDV 并加入 qBittorrent。发布快照只写一次（`INSERT OR IGNORE`），后续重试不会覆盖已保存内容。
+
+发种执行使用迁移 v9 的 `pt_site_credentials` 与 `pt_publications`：CookieCloud 只读取固定 HDV 站点凭据，端到端密码单独加密保存且失败时保留上次成功凭据；上传成功但详情页或官方种子无法确认时进入 `needs_review`，做种失败进入 `seed_failed`，两者可分别重新解析或只重试做种。

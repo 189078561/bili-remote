@@ -18,6 +18,8 @@
   <link rel="stylesheet" href="/static/v2/settings/screenshot-layout.css?v={{ asset_version }}">
   <link rel="stylesheet" href="/static/v2/workbench/workbench.css?v={{ asset_version }}">
   <link rel="stylesheet" href="/static/v2/download/workbench.css?v={{ asset_version }}">
+  <link rel="stylesheet" href="/static/v2/cookiecloud/page.css?v={{ asset_version }}">
+  <link rel="stylesheet" href="/static/v2/published/seeds.css?v={{ asset_version }}">
   <link rel="stylesheet" href="/static/v2/shared/product.css?v={{ asset_version }}">
 </head>
 <body class="final-ui">
@@ -227,6 +229,8 @@
 
   <main id="publish-view" class="page app-view hidden">{% include "v2/workbench/workbench.html" %}</main>
   <main id="download-view" class="page app-view hidden">{% include "v2/download/workbench.html" %}</main>
+  <main id="cookiecloud-view" class="page app-view hidden">{% include "v2/cookiecloud/page.html" %}</main>
+  <main id="seeds-view" class="page app-view hidden">{% include "v2/published/seeds.html" %}</main>
     </div>
   </div>
 
@@ -257,18 +261,22 @@
   <script src="/static/collage.js?v={{ asset_version }}"></script>
   <script src="/static/settings-fields.js?v={{ asset_version }}"></script>
   <script src="/static/settings-profiles.js?v={{ asset_version }}"></script>
+  <script src="/static/settings-downloaders.js?v={{ asset_version }}"></script>
   <script src="/static/media-tools.js?v={{ asset_version }}"></script>
   <script src="/static/v2/shared/home.js?v={{ asset_version }}"></script><script src="/static/v2/shared/rule-settings.js?v={{ asset_version }}"></script>
   <script src="/static/modules.js?v={{ asset_version }}"></script>
   <script src="/static/ui.js?v={{ asset_version }}"></script>
   <script src="/static/v2/settings/screenshot-layout.js?v={{ asset_version }}"></script>
   <script src="/static/settings.js?v={{ asset_version }}"></script>
+  <link rel="stylesheet" href="/static/settings-downloaders.css?v={{ asset_version }}">
   <script src="/static/v2/filebrowser/adapter.js?v={{ asset_version }}"></script>
   <script src="/static/v2/workbench/api.js?v={{ asset_version }}"></script>
   <script src="/static/v2/workbench/preview.js?v={{ asset_version }}"></script>
   <script src="/static/v2/workbench/workbench.js?v={{ asset_version }}"></script>
   <script src="/static/v2/download/assistant/quality-format.js?v={{ asset_version }}"></script>
   <script src="/static/v2/download/workbench.js?v={{ asset_version }}"></script>
+  <script src="/static/v2/cookiecloud/page.js?v={{ asset_version }}"></script>
+  <script src="/static/v2/published/seeds.js?v={{ asset_version }}"></script>
   <link rel="stylesheet" href="/static/v2/download/assistant/assistant.css?v={{ asset_version }}">
   <script src="/static/v2/shared/integration.js?v={{ asset_version }}"></script>
 </body>

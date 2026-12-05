@@ -1,0 +1,53 @@
+<header class="product-heading seeds-heading">
+  <div>
+    <p class="eyebrow">PUBLISHED TORRENTS</p>
+    <h1>已发布种子</h1>
+    <p>查看每次发布的上传站点、发布结果、官方种子参数和做种下载器。页面不显示站点凭据或本地种子路径。</p>
+  </div>
+  <button id="seeds-refresh" class="button ghost" type="button">刷新记录</button>
+</header>
+
+<section class="seeds-stats" aria-label="已发布种子概览">
+  <article class="seeds-stat">
+    <span>记录总数</span>
+    <strong id="seeds-stat-total">—</strong>
+  </article>
+  <article class="seeds-stat">
+    <span>做种中</span>
+    <strong id="seeds-stat-seeding">—</strong>
+  </article>
+  <article class="seeds-stat">
+    <span>内容总大小</span>
+    <strong id="seeds-stat-size">—</strong>
+  </article>
+  <article class="seeds-stat">
+    <span>需要处理</span>
+    <strong id="seeds-stat-failed">—</strong>
+  </article>
+</section>
+
+<section class="card seeds-toolbar" aria-label="筛选已发布种子">
+  <label>站点
+    <select id="seeds-site-filter">
+      <option value="">全部站点</option>
+      <option value="hdv">HDV</option>
+    </select>
+  </label>
+  <label>做种状态
+    <select id="seeds-status-filter">
+      <option value="">全部状态</option>
+      <option value="seeding">做种中</option>
+      <option value="seed_failed">做种失败</option>
+      <option value="other">发布中或其他</option>
+    </select>
+  </label>
+  <label class="seeds-search">搜索
+    <input id="seeds-search" type="search" autocomplete="off" placeholder="作品名、Info Hash、下载器">
+  </label>
+  <span id="seeds-result-count" class="muted" aria-live="polite">正在读取…</span>
+</section>
+
+<p id="seeds-error" class="form-error seeds-error" role="status" aria-live="polite"></p>
+<section id="seeds-list" class="seeds-list" aria-live="polite">
+  <p class="empty">正在读取已发布种子…</p>
+</section>

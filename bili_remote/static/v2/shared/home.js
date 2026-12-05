@@ -16,10 +16,14 @@
     ["resolve", "解析"], ["download", "下载"], ["metadata", "资料匹配"],
     ["screenshots", "截图"], ["report", "媒体报告"], ["torrent", "制种"], ["snapshot", "发布资料"]
   ];
+  const publicationStatuses = {
+    queued: "待发布", uploading: "上传中", uploaded: "已发布待做种", seeding: "做种中",
+    seed_failed: "已发布，做种失败", failed: "发布失败", auth_required: "需要登录", needs_review: "需要核对"
+  };
   const stageNames = Object.fromEntries(stages);
   const stageLabels = {...stageNames, finalizing: "自动制作", ready: "发布资料"};
   const itemStatus = {queued: "排队", running: "下载中", completed: "完成", failed: "失败", cancelled: "取消"};
-  let runs = [], current = null, timer = null, busy = false;
+  let runs = [], current = null, publication = null, timer = null, busy = false;
 
   function button(label, run, cls = "button ghost small") {
     const item = node("button", label, cls);
@@ -119,13 +123,72 @@
     }
     return actions;
   }
+  function openPublish(run = current) {
+    if (!run) return;
+    if (typeof openBusinessView === "function") {
+      openBusinessView("publish", {state: {pipelineId: run.id}});
+    }
+  }
+  async function publicationAction(action) {
+    if (!publication) return;
+    if (action === "open") { openPublish(current); return; }
+    if (action === "account") {
+      if (typeof openSettingsPage === "function") openSettingsPage();
+      await window.SettingsPage?.openGroup("account");
+      return;
+    }
+    if (action === "sync") await api("/api/v2/cookiecloud/sync", {method: "POST"});
+    else if (action === "retry") publication = await api(`/api/v2/pt/publications/${encodeURIComponent(publication.id)}/retry`, {method: "POST"});
+    else if (action === "retry-seed") publication = await api(`/api/v2/pt/publications/${encodeURIComponent(publication.id)}/retry-seed`, {method: "POST"});
+    await load();
+  }
+  function publicationCard(run) {
+    const card = node("section", null, "pipeline-publication");
+    const head = node("div", null, "pipeline-publication-head");
+    head.append(node("h4", "发布与做种"), node("span", publicationStatuses[publication?.status] || (publication ? publication.status : "待确认"), `status-pill ${publication?.status || "pending"}`));
+    card.append(head);
+    if (!publication) {
+      card.append(node("p", ["ready", "needs_action"].includes(run.status)
+        ? "发布资料已准备。打开工作台核对标题和简介，确认后由后台自动上传 HDV 并加入 qBittorrent 做种。"
+        : "自动流程完成制种和发布资料后，这里会显示发布与做种进度。", "muted"));
+      const actions = node("div", null, "button-row");
+      actions.append(button("打开发种工作台", async () => openPublish(run), "button primary small"));
+      card.append(actions);
+      return card;
+    }
+    const details = node("div", null, "pipeline-publication-detail");
+    details.append(node("p", `${publicationStatuses[publication.status] || publication.status} · ${time(publication.updated_at)}`, "muted"));
+    if (publication.hdv_url) {
+      const link = node("a", "打开 HDV 发布页", "pipeline-publication-link");
+      link.href = publication.hdv_url; link.target = "_blank"; link.rel = "noopener noreferrer";
+      details.append(link);
+    }
+    if (publication.error) details.append(node("p", publication.error, "form-error"));
+    if (publication.warnings?.length) details.append(node("p", publication.warnings.slice(0, 2).join("；"), "muted"));
+    if (["queued", "uploading", "uploaded"].includes(publication.status)) {
+      details.append(node("p", publication.status === "uploading" ? "后台正在上传 HDV…" : publication.status === "uploaded" ? "已发布，后台正在解析官方种子并加入 qBittorrent。" : "发布任务已排队，后台会自动开始。", "muted"));
+    } else if (publication.status === "seeding") {
+      details.append(node("p", "已完成发布并加入 qBittorrent 做种。", "muted"));
+    }
+    card.append(details);
+    const actions = node("div", null, "button-row");
+    if (["failed", "auth_required"].includes(publication.status) && !publication.hdv_url) actions.append(button("重试上传", () => publicationAction("retry"), "button primary small"));
+    if (publication.status === "seed_failed") actions.append(button("重试做种", () => publicationAction("retry-seed"), "button primary small"));
+    if (publication.status === "auth_required") {
+      actions.append(button("立即同步 CookieCloud", () => publicationAction("sync")));
+      actions.append(button("账号设置", () => publicationAction("account")));
+    }
+    if (["needs_review", "seed_failed"].includes(publication.status)) actions.append(button("打开发种工作台", () => openPublish(run)));
+    if (actions.children.length) card.append(actions);
+    return card;
+  }
   async function removeRun(run) {
     const label = run.title || `流程 ${run.id.slice(0, 8)}`;
     const message = `删除流程“${label}”？将取消未完成的下载与制作任务，已下载文件保留在磁盘上，记录与发布资料快照一并删除。`;
     if (!confirm(message)) return;
     try {
       await api(`/api/v2/pipelines/${encodeURIComponent(run.id)}`, {method: "DELETE"});
-      if (current && current.id === run.id) current = null;
+      if (current && current.id === run.id) { current = null; publication = null; }
       notice("流程已删除");
       await load();
     } catch (error) {
@@ -169,6 +232,7 @@
       host.append(list);
     }
     if (current.snapshot) host.append(snapshotActions(current));
+    host.append(publicationCard(current));
     const actions = node("div", null, "button-row");
     if (["needs_action", "failed"].includes(current.status)) {
       actions.append(button("重试未完成步骤", async () => {
@@ -210,6 +274,12 @@
       row.append(copy, remove, mark);
       const select = async () => {
         current = await api(`/api/v2/pipelines/${encodeURIComponent(run.id)}`);
+        try {
+          const publications = await api(`/api/v2/pt/publications?pipeline_id=${encodeURIComponent(current.id)}&limit=1`);
+          publication = publications.items?.[0] || null;
+        } catch (error) {
+          publication = null;
+        }
         renderCurrent(); renderList();
       };
       row.onclick = event => {
@@ -233,7 +303,7 @@
     $("pipeline-submit").disabled = true;
     try {
       const run = await api("/api/v2/pipelines", {method: "POST", body: JSON.stringify({url})});
-      current = run;
+      current = run; publication = null;
       $("pipeline-url").value = "";
       notice(run.created === false ? "该链接已在处理中，已打开现有流程" : "已开始自动处理");
       await load();
@@ -255,11 +325,27 @@
         const fresh = runs.find(run => run.id === current.id);
         if (fresh) {
           current = await api(`/api/v2/pipelines/${encodeURIComponent(current.id)}`);
+          try {
+            const publications = await api(`/api/v2/pt/publications?pipeline_id=${encodeURIComponent(current.id)}&limit=1`);
+            publication = publications.items?.[0] || null;
+          } catch (error) {
+            publication = null;
+          }
+        } else {
+          current = null; publication = null;
         }
       }
       if (!current) {
         const active = runs.find(run => ["queued", "parsing", "downloading", "finalizing", "needs_action"].includes(run.status));
-        if (active) current = await api(`/api/v2/pipelines/${encodeURIComponent(active.id)}`);
+        if (active) {
+          current = await api(`/api/v2/pipelines/${encodeURIComponent(active.id)}`);
+          try {
+            const publications = await api(`/api/v2/pt/publications?pipeline_id=${encodeURIComponent(current.id)}&limit=1`);
+            publication = publications.items?.[0] || null;
+          } catch (error) {
+            publication = null;
+          }
+        }
       }
       renderCurrent();
       renderList();

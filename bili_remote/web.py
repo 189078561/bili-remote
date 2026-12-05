@@ -25,6 +25,7 @@ from .bili import BiliAPIError
 from .collage import CollageConflictError, CollageError
 from .config import Settings
 from .downloader import DownloadFailure, create_job_log_path
+from .downloaders import DownloaderError
 from .file_service import (
     FileConflictError,
     FileServiceError,
@@ -150,6 +151,8 @@ def asset_version() -> str:
         APP_DIR / "static" / "ui.js",
         APP_DIR / "static" / "ui.css",
         APP_DIR / "static" / "settings.js",
+        APP_DIR / "static" / "settings-downloaders.js",
+        APP_DIR / "static" / "settings-downloaders.css",
         APP_DIR / "static" / "settings-fields.js",
         APP_DIR / "static" / "settings-profiles.js",
         APP_DIR / "static" / "styles.css",
@@ -312,6 +315,49 @@ class SettingsUpdateRequest(BaseModel):
         if len(value) > 60 or any(ord(char) < 32 for char in value):
             raise ValueError("默认片源类型无效")
         return value
+
+
+class DownloaderPathMappingRequest(BaseModel):
+    remote: str = Field(default="", max_length=1000)
+    local: str = Field(default="", max_length=1000)
+
+
+class DownloaderCreateRequest(BaseModel):
+    name: str = Field(default="", max_length=80)
+    kind: Literal["qbittorrent"] = "qbittorrent"
+    host: str = Field(default="", max_length=500)
+    username: str = Field(default="", max_length=200)
+    password: str = Field(default="", max_length=4096)
+    category: str = Field(default="", max_length=200)
+    save_path: str = Field(default="", max_length=1000)
+    paused: bool = False
+    enabled: bool = True
+    is_default: bool = False
+    timeout_seconds: int = Field(default=15, ge=3, le=120)
+    path_mappings: list[DownloaderPathMappingRequest] = Field(
+        default_factory=list, max_length=50
+    )
+
+
+class DownloaderUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    kind: Literal["qbittorrent"] | None = None
+    host: str | None = Field(default=None, max_length=500)
+    username: str | None = Field(default=None, max_length=200)
+    password: str | None = Field(default=None, max_length=4096)
+    category: str | None = Field(default=None, max_length=200)
+    save_path: str | None = Field(default=None, max_length=1000)
+    paused: bool | None = None
+    enabled: bool | None = None
+    is_default: bool | None = None
+    timeout_seconds: int | None = Field(default=None, ge=3, le=120)
+    path_mappings: list[DownloaderPathMappingRequest] | None = Field(
+        default=None, max_length=50
+    )
+
+
+class DownloaderTestRequest(DownloaderCreateRequest):
+    id: int | None = Field(default=None, ge=1)
 
 
 class ReleaseProjectCreateRequest(BaseModel):
@@ -857,6 +903,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def publish_error_handler(_: Request, exc: PublishError) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(exc)})
 
+    @app.exception_handler(DownloaderError)
+    async def downloader_error_handler(_: Request, exc: DownloaderError) -> JSONResponse:
+        content: dict[str, Any] = {"detail": str(exc)}
+        if exc.code:
+            content["code"] = exc.code
+        return JSONResponse(status_code=exc.status_code, content=content)
+
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
@@ -897,6 +950,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 context={
                     "app_name": app_settings.app_name,
                     "asset_version": asset_version(),
+                    "username": app_settings.admin_username,
                     "next": safe_next_path(next_path),
                 },
             )
@@ -931,6 +985,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 context={
                     "app_name": app_settings.app_name,
                     "asset_version": asset_version(),
+                    "username": app_settings.admin_username,
                     "next": safe_next_path(request.url.path + (("?" + request.url.query) if request.url.query else "")),
                 },
             )
@@ -2765,6 +2820,59 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not log_path.is_relative_to(service_container.settings.logs_dir.resolve()):
             return {"content": ""}
         return {"content": task_log_content(str(log_path), lines=lines)}
+
+    @app.get("/api/downloaders")
+    async def list_downloaders(
+        _: SessionData = Depends(get_session),
+        service_container: Services = Depends(get_services),
+    ) -> list[dict[str, Any]]:
+        return service_container.downloaders.list()
+
+    @app.post("/api/downloaders")
+    async def create_downloader(
+        payload: DownloaderCreateRequest,
+        _: SessionData = Depends(require_csrf),
+        service_container: Services = Depends(get_services),
+    ) -> dict[str, Any]:
+        return service_container.downloaders.create(payload.model_dump())
+
+    @app.post("/api/downloaders/test")
+    async def test_downloader_draft(
+        payload: DownloaderTestRequest,
+        _: SessionData = Depends(require_csrf),
+        service_container: Services = Depends(get_services),
+    ) -> dict[str, Any]:
+        data = payload.model_dump(exclude={"id"}, exclude_none=True)
+        data["id"] = payload.id
+        return service_container.downloaders.test_draft(data)
+
+    @app.post("/api/downloaders/{downloader_id}/test")
+    async def test_downloader(
+        downloader_id: int,
+        _: SessionData = Depends(require_csrf),
+        service_container: Services = Depends(get_services),
+    ) -> dict[str, Any]:
+        return service_container.downloaders.test_connection(downloader_id)
+
+    @app.patch("/api/downloaders/{downloader_id}")
+    async def update_downloader(
+        downloader_id: int,
+        payload: DownloaderUpdateRequest,
+        _: SessionData = Depends(require_csrf),
+        service_container: Services = Depends(get_services),
+    ) -> dict[str, Any]:
+        return service_container.downloaders.update(
+            downloader_id, payload.model_dump(exclude_unset=True)
+        )
+
+    @app.delete("/api/downloaders/{downloader_id}")
+    async def delete_downloader(
+        downloader_id: int,
+        _: SessionData = Depends(require_csrf),
+        service_container: Services = Depends(get_services),
+    ) -> dict[str, bool]:
+        service_container.downloaders.delete(downloader_id)
+        return {"deleted": True}
 
     @app.get("/api/integrations/status")
     async def get_integration_status(

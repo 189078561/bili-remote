@@ -126,3 +126,16 @@ TaskCenter 是既有两个队列的投影，不是新执行引擎。下载状态
 | pipeline_release_snapshots | pipeline_id PK/FK；release_title；subtitle；overview；bbcode；markdown；html；warnings_json；created_at | 一次流程只保存首份快照（只读）；不提供编辑/覆盖接口，也不承载旧发种项目或发布会话 |
 
 状态枚举：run 为 `queued/parsing/downloading/finalizing/needs_action/ready/failed/cancelled`；item 为 `queued/completed/failed/cancelled`。`ready` 表示待发布资料已生成，不等同于已向 PT 站提交。删除流程不在本轮实现，外键使用 `ON DELETE CASCADE` 仅为未来清理保留一致性。
+
+## 自动发种持久化（迁移 v9、v10）
+
+迁移 v9 为下载器增加唯一默认标记，并新增站点凭据与发布记录；迁移 v10 为发布记录补充站点字段，并新增已发布种子记录。旧表、旧 API 语义和已保存的发布快照不变。
+
+| 表/字段 | 关键字段 | 约束与用途 |
+| --- | --- | --- |
+| downloaders.is_default | INTEGER NOT NULL DEFAULT 0 | 服务层保证最多一个启用下载器为默认；设置界面和发布表单按默认值预选 |
+| pt_site_credentials | site TEXT PK；credential_encrypted；last_sync_at；last_status；last_error；updated_at | 当前固定 `site=hdv`；站点 Cookie 加密保存，接口只返回是否配置和同步状态；同步失败不清除上次成功凭据 |
+| pt_publications | id；pipeline_id FK；torrent_build_id FK；downloader_id FK；site；site_name；status；hdv_url；official_torrent_path；error；warnings_json；input_json；result_json；timestamps | 每个自动流程可有多条历史记录，但同一流程只允许一次上传；官方种子落盘到 `runtime/pt-publications/<id>/`，文件权限 0600；`site/site_name` 记录发布目标站点 |
+| pt_seed_records | id；publication_id FK；downloader_id；downloader_name；downloader_host；status；info_hash；filename；size_bytes；file_count；announce；save_path；category；paused；error；torrent_path；timestamps | 每次加入下载器或做种失败写一条记录，供已发布种子页面查看；保存站点上传结果对应的官方种子参数和下载器快照，不保存站点 Cookie 或密钥；`torrent_path` 仅供内部使用，不通过 API 返回 |
+
+发布状态：`queued → uploading → uploaded → seeding`；上传失败为 `failed`，登录失效为 `auth_required`，上传结果或官方种子无法确认时为 `needs_review`，加入下载器失败为 `seed_failed`。`needs_review` 可重新解析详情页并清空旧官方种子；`seed_failed` 只能重试做种。发布记录只保存用户确认后的输入、HDV 链接、官方种子路径、下载器结果和真实产物引用，不保存 Cookie 明文或额外发布草稿。种子记录状态当前为 `seeding / seed_failed`，与发布记录分表保存，避免重试上传时覆盖历史做种结果。

@@ -10,6 +10,7 @@ from .collage import CollageService
 from .config import Settings
 from .database import Database
 from .downloader import DownloadManager, MaintenanceScheduler, YtDlpRunner
+from .downloaders import DownloaderService
 from .file_service import FileService
 from .image_hosts import ImageHostService
 from .metadata import MetadataService
@@ -22,6 +23,8 @@ from .screenshots import ScreenshotService
 from .security import PasswordService, SecretBox, SessionService
 from .tool_jobs import ToolJobs
 from .torrents import TorrentService
+from .v2.cookiecloud import CookieCloudService
+from .v2.publications import PublicationService
 
 
 class LoginRateLimiter:
@@ -52,6 +55,9 @@ class Services:
     passwords: PasswordService
     sessions: SessionService
     bili: BiliAuthService
+    downloaders: DownloaderService
+    cookiecloud: CookieCloudService
+    publications: PublicationService
     runner: YtDlpRunner
     manager: DownloadManager
     maintenance: MaintenanceScheduler
@@ -82,6 +88,8 @@ class Services:
         passwords = PasswordService(settings)
         sessions = SessionService(settings)
         bili = BiliAuthService(database, secret_box)
+        downloaders = DownloaderService(database, secret_box)
+        cookiecloud = CookieCloudService(database, secret_box)
         runner = YtDlpRunner(settings, bili)
         manager = DownloadManager(settings, database, runner)
         maintenance = MaintenanceScheduler(settings, database)
@@ -93,6 +101,14 @@ class Services:
         release_info = ReleaseInfoService(settings, files, database)
         torrents = TorrentService(files, database)
         publishing = PublishService(database, torrents)
+        publications = PublicationService(
+            settings,
+            database,
+            secret_box,
+            cookiecloud,
+            downloaders,
+            torrents,
+        )
         processing = ProcessingTaskManager(
             settings, database, previews, files, collage, screenshots
         )
@@ -106,6 +122,9 @@ class Services:
             passwords=passwords,
             sessions=sessions,
             bili=bili,
+            downloaders=downloaders,
+            cookiecloud=cookiecloud,
+            publications=publications,
             runner=runner,
             manager=manager,
             maintenance=maintenance,

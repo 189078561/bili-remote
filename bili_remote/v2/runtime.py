@@ -42,6 +42,9 @@ class V2Runtime:
         self.subtitle_memory=SubtitleRuleMemory(self.memory)
         self.audit=RenameAuditRepository(services.database)
         self.origins=DownloadOriginRepository(services.database)
+        self.cookiecloud=services.cookiecloud
+        self.publications=services.publications
+        self.publications.bind_enqueue(lambda identifier: self.enqueue('v2_pt_publish', {'publication_id': identifier}))
         self.tasks=TaskCenter(services)
         self.sessions=OrderedDict()
         self.resolver=MetadataResolver({})
@@ -82,6 +85,8 @@ class V2Runtime:
         try:
             if task['task_type']=='v2_media_report':
                 return await asyncio.to_thread(self.report,task['input'],should_cancel)
+            if task['task_type']=='v2_pt_publish':
+                return await asyncio.to_thread(self.publications.execute,task['input']['publication_id'],should_cancel)
             service=self.naming('background-executor')
             return await NamingTaskHandlers(service).handle(task['task_type'],task['input'],should_cancel=should_cancel)
         finally:

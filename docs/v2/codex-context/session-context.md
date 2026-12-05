@@ -11,6 +11,25 @@
 - 远程：`origin https://github.com/189078561/bili-remote.git`
 - 状态：已推送远程分支，未合并 `main`，未创建 PR。后续按用户要求部署到独立项目 `/opt/bili-remote-pipeline-v2`（端口 8111），保留原项目 `/opt/bili-remote` 与数据
 
+## 后续轮次（2026-12-05，本分支继续开发）
+
+### 浏览器通知与纯自动发种
+
+- 页面重构保持“首页和之前一样”：首页仍是自动流水线工作台，追加“发布与做种”卡片；解析、下载、制种后的流程信息集中展示，其余配置全部收进设置页（新增“下载器”“账号与发布”“自动流水线”分组）。
+- 发种流程变为纯自动：用户确认发布资料后，后台自动上传 HDV、解析官方种子并加入 qBittorrent 做种，无需人工提交 PT 页面。状态机覆盖 `queued → uploading → uploaded → seeding` 及 `failed / auth_required / seed_failed / needs_review`。
+- CookieCloud：新增独立页面与 API，读取远端加密 Cookie 用于自动发种；仅展示配置、凭据、最近同步时间与结果，不返回 Cookie/密钥。同步失败时保留上次成功凭据。账号设置可从工作台一键跳转设置页“账号与发布”。
+- 下载器配置：新增 qBittorrent 下载器 CRUD、默认下载器、连接测试与 multipart 添加种子；设置页新增独立卡片，含离开前未保存提示。
+- 发布资料与种子：同名种子冲突使用唯一文件名；重新解析会清空旧官方种子；`seed_failed` 仅允许重试做种；发布 API 不返回 Cookie、密钥或本地种子路径。
+- 已发布种子：迁移 v10 为 `pt_publications` 增加 `site/site_name`，新增 `pt_seed_records` 保存官方种子参数、下载器快照和做种结果；高级工具新增“已发布种子”页面，支持站点/状态筛选、搜索、复制 Info Hash 和打开发布页，不展示 Cookie、密钥或本地种子路径。
+- 前端上下文传递改用浏览器历史状态（`history.state.pipelineId`），不再使用 `sessionStorage`，首屏“打开发种工作台”流程保持不变，满足前端无持久化契约。
+
+### 本轮验证
+
+- `tests/test_downloaders.py`、`tests/test_migrations.py`、`tests/test_settings_center.py`、`tests/v2/pipeline/test_publications.py`：25 passed，1 failed（基线 `test_busy_pointer_and_hover_regressions`，断言的是已随旧 UI 重构移除的 `setBusy(button, false)`，与本轮无关）。
+- `tests/v2/pipeline` + `tests/v2/workbench`：51 passed，5 failed（Playwright/Chromium 与 ffmpeg 缺 `libx265.215.dylib` 的环境问题；前端持久化契约测试通过）。
+- `node --check` 与 `build_frontend.py --check`：通过。
+- 本分支仍未合并、未创建 PR；部署按用户最新要求取消自动部署，改为直接修改服务器文件。
+
 ## 需求演进
 
 1. 拉取仓库并启动项目。

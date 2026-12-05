@@ -1,0 +1,326 @@
+#seeds-view .seeds-heading {
+  align-items: flex-start;
+}
+
+.seeds-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.seeds-stat {
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.seeds-stat span {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.seeds-stat strong {
+  display: block;
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.seeds-toolbar {
+  display: grid;
+  grid-template-columns: 150px 170px minmax(220px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+}
+
+.seeds-toolbar label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.seeds-toolbar select,
+.seeds-toolbar input {
+  width: 100%;
+}
+
+.seeds-toolbar .muted {
+  align-self: center;
+  justify-self: end;
+  white-space: nowrap;
+}
+
+.seeds-error {
+  margin: 0 0 12px;
+}
+
+.seeds-list {
+  display: grid;
+  gap: 12px;
+}
+
+.seed-card {
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.seed-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 18px 13px;
+}
+
+.seed-card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.seed-card-title h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.seed-site {
+  flex: none;
+  padding: 3px 7px;
+  border-radius: 4px;
+  color: var(--brand);
+  background: var(--selected);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.seed-subtitle {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.seed-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+  flex: none;
+}
+
+.seed-card-actions .button {
+  text-decoration: none;
+}
+
+.seed-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.seed-facts > div {
+  min-width: 0;
+  padding: 11px 18px;
+  border-right: 1px solid var(--line);
+}
+
+.seed-facts > div:last-child {
+  border-right: 0;
+}
+
+.seed-facts dt {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.seed-facts dd {
+  margin: 3px 0 0;
+  color: var(--ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.seed-details {
+  padding: 0 18px;
+}
+
+.seed-details > summary {
+  width: fit-content;
+  padding: 11px 0;
+  color: var(--brand);
+  cursor: pointer;
+  font-size: 12px;
+  list-style-position: inside;
+}
+
+.seed-details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin-bottom: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--line);
+}
+
+.seed-detail {
+  display: grid;
+  grid-template-columns: 105px minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: 9px 11px;
+  background: var(--surface);
+}
+
+.seed-detail dt {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.seed-detail dd {
+  min-width: 0;
+  margin: 0;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.seed-detail code {
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.seed-card-warning {
+  margin: 0 18px 14px;
+  padding: 9px 11px;
+  border-radius: 6px;
+  color: var(--danger);
+  background: var(--danger-bg);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.seeds-empty {
+  padding: 42px 20px;
+  text-align: center;
+  background: var(--surface);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+}
+
+.seeds-empty strong {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 15px;
+}
+
+@media (max-width: 980px) {
+  .seeds-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .seeds-toolbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .seeds-toolbar .seeds-search {
+    grid-column: 1 / -1;
+  }
+
+  .seeds-toolbar .muted {
+    justify-self: start;
+  }
+
+  .seed-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .seed-facts > div:nth-child(2) {
+    border-right: 0;
+  }
+
+  .seed-facts > div:nth-child(-n+2) {
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 640px) {
+  .seeds-stats {
+    gap: 8px;
+  }
+
+  .seeds-stat {
+    padding: 11px 12px;
+  }
+
+  .seeds-stat strong {
+    font-size: 18px;
+  }
+
+  .seeds-toolbar {
+    padding: 12px;
+  }
+
+  .seed-card-head {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .seed-card-actions {
+    justify-content: flex-start;
+  }
+
+  .seed-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .seed-facts > div,
+  .seed-facts > div:nth-child(2) {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .seed-facts > div:last-child {
+    border-bottom: 0;
+  }
+
+  .seed-details {
+    padding: 0 14px;
+  }
+
+  .seed-details-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .seed-detail {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+
+  .seed-card-warning {
+    margin: 0 14px 14px;
+  }
+}

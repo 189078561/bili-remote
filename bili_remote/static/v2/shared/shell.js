@@ -34,7 +34,7 @@
   window.AppNotice = {show: notice};
   document.addEventListener("app:notice", event => notice(event.detail?.text, event.detail?.error));
 
-  const titles = {home: "首页", files: "文件管理", publish: "发种工作台", download: "B站下载", settings: "设置"};
+  const titles = {home: "首页", files: "文件管理", publish: "发种工作台", seeds: "已发布种子", download: "B站下载", cookiecloud: "CookieCloud", settings: "设置"};
   const nav = $("app-navigation");
   document.querySelector("[data-home-link]")?.addEventListener("click", event => {
     event.preventDefault(); nav.querySelector('[data-view="home"]').click();

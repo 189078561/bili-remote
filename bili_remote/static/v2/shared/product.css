@@ -334,3 +334,10 @@ body:has(.task-center:not([hidden])) {overflow:hidden;}
   .pipeline-form .button {width:100%;}
   .pipeline-step {flex:none;min-width:82px;}
 }
+.pipeline-publication {margin-top:16px;padding-top:16px;border-top:1px solid var(--line);}
+.pipeline-publication-head {display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;}
+.pipeline-publication-head h4 {margin:0;font-size:14px;}
+.pipeline-publication-detail {display:grid;gap:7px;}
+.pipeline-publication-detail p {margin:0;font-size:12px;}
+.pipeline-publication-link {font-size:12px;font-weight:700;overflow-wrap:anywhere;}
+.pipeline-publication .button-row {margin-top:10px;}

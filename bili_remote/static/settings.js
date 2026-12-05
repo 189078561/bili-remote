@@ -112,7 +112,7 @@
       if (window.BILI_V2) {
         const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),use=document.createElementNS('http://www.w3.org/2000/svg','use');
         svg.setAttribute('class','ws-icon');svg.setAttribute('aria-hidden','true');
-        use.setAttribute('href','/static/v2/shared/icons.svg#'+({general:'home',files:'folder',downloads:'download',rename:'film',subtitle:'file',collage:'image',image_host:'image',torrent:'file',release:'film',pipeline:'film',maintenance:'settings'})[group.key]);
+        use.setAttribute('href','/static/v2/shared/icons.svg#'+({general:'home',files:'folder',downloads:'download',downloaders:'download',account:'user',rename:'film',subtitle:'file',collage:'image',image_host:'image',torrent:'file',release:'film',pipeline:'film',maintenance:'settings'})[group.key]);
         svg.append(use);item.prepend(svg);
       }
       item.classList.toggle("active", group.key === activeGroup);
@@ -153,6 +153,16 @@
         const host = element("div", "naming-profiles-editor");
         card.append(host);
         new window.NamingProfilesEditor(host);
+      }
+      return card;
+    }
+    if (section.renderer === "downloaders") {
+      if (!window.DownloaderSettings) {
+        card.append(element("p", "form-error", "下载器配置组件未加载"));
+      } else {
+        const host = element("div", "settings-downloaders-host");
+        card.append(host);
+        window.DownloaderSettings.mount(host);
       }
       return card;
     }
@@ -270,6 +280,15 @@
   }
 
   function selectGroup(key) {
+    if (
+      activeGroup === "downloaders" &&
+      key !== "downloaders" &&
+      window.DownloaderSettings?.hasUnsavedChanges() &&
+      !confirm("下载器配置还有未保存的修改，确定离开吗？")
+    ) {
+      els.groupSelect.value = activeGroup;
+      return;
+    }
     activeGroup = key;
     renderGroup();
     const url = new URL(window.location.href);
@@ -379,6 +398,10 @@
 
   function resetGroup() {
     const group = schema.groups.find(item => item.key === activeGroup);
+    if (group?.key === "downloaders") {
+      setStatus("下载器配置请在卡片内独立保存或删除");
+      return;
+    }
     if (!group || !dirtyCount() || confirm(`恢复“${group.title}”的默认值？当前未保存的修改将被替换，仍需点击保存。`)) {
       if (!group) return;
       for (const field of fieldsForGroup(group)) {
@@ -396,7 +419,7 @@
   }
 
   function hasUnsavedChanges() {
-    return dirtyCount() > 0;
+    return dirtyCount() > 0 || Boolean(window.DownloaderSettings?.hasUnsavedChanges());
   }
 
   function confirmLeave() {

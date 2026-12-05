@@ -86,6 +86,7 @@
 | 只读发布快照 | `test_publish_snapshot_is_immutable_after_first_write`：重复保存不覆盖首份内容 |
 | 分享与登录回跳 | `tests/v2/pipeline/test_share.py`：链接/分享文案提取、`next` 白名单、未登录登录页、已登录渲染 meta 且不写库、无链接 303 |
 | 首页工作台 | `templates/v2/shared/home.html` + `static/v2/shared/home.js`：粘贴、时间线、条目进度、产物链接、重试/取消；高级工具折叠在导航菜单 |
+| 已发布种子 | 高级工具“已发布种子”页面读取 `GET /api/v2/pt/seeds`；卡片展示发布站点、上传状态、官方种子大小与文件数、Info Hash、Tracker、下载器和保存路径，支持筛选、搜索与复制 Info Hash；不显示 Cookie、密钥或本地种子路径 |
 | 设置迁移 | `PIPELINE_GROUP` 提供默认下载范围与解析接口；`app_default_view` 默认首页 |
 
 运行结果（解释器 `/Users/ananiu/Documents/bili-remote/.venv/bin/python`）：
@@ -94,4 +95,4 @@
 - `python3 scripts/dev_test.py smoke`：25 passed。
 - 全量 `pytest tests -q -ra`：427 passed，55 failed，106 skipped。失败均为环境或基线问题：Playwright Chromium 未安装、ffmpeg 缺少 `libx265.215.dylib`、中文字体缺失、macOS 大小写不敏感目录冲突，以及基线已有的 `test_busy_pointer_and_hover_regressions` 与 workbench `sessionStorage` 断言；已在主工作区基线复核对应失败。
 
-限制：未执行真实 B 站/TMDB/PT-Gen/图床/qBittorrent 在线验收；未验证真实媒体文件全链路；浏览器触控与视觉矩阵需在安装 Chromium 和修复 ffmpeg 依赖后重跑。PT 提交与 qBittorrent 添加保持人工，未纳入自动流水线。
+限制：未执行真实 B 站/TMDB/PT-Gen/图床/CookieCloud/HDV/qBittorrent 在线验收；未验证真实媒体文件全链路；浏览器触控与视觉矩阵需在安装 Chromium 和修复 ffmpeg 依赖后重跑。自动发种已实现“用户确认后上传 HDV、解析官方种子并加入 qBittorrent”，但真实站点与下载器仍需部署环境人工验收。
