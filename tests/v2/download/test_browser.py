@@ -85,6 +85,7 @@ def test_download_and_parse_history_delete_and_grouping(live_server, settings):
 def test_download_workbench_browser_interactions_and_responsive_widths():
     playwright_api = pytest.importorskip("playwright.sync_api")
     playwright = playwright_api.sync_playwright().start()
+    browser = None
     try:
         try:
             browser = playwright.chromium.launch()
@@ -329,7 +330,8 @@ def test_tv_selection_separates_web_fallback_and_shows_retry_source(live_server)
         assert retries == ["/api/jobs/99/retry"]
         assert not errors
     finally:
-        browser.close()
+        if browser is not None:
+            browser.close()
         playwright.stop()
 
 
@@ -367,6 +369,7 @@ def test_changed_link_cannot_restore_old_parse_result(live_server):
 def test_download_workbench_stability_and_log_controls():
     playwright_api = pytest.importorskip("playwright.sync_api")
     playwright = playwright_api.sync_playwright().start()
+    browser = None
     try:
         try:
             browser = playwright.chromium.launch()
@@ -575,7 +578,8 @@ def test_number_and_title_preview_stay_inline_with_episode_selection(live_server
         assert options["episode_numbers"] == {"3854802": 178}
         assert not errors, errors
     finally:
-        browser.close()
+        if browser is not None:
+            browser.close()
         playwright.stop()
 
 @pytest.mark.parametrize("legacy_snapshot", [False, True], ids=["structured-number", "legacy-title"])

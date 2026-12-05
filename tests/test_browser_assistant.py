@@ -1,5 +1,5 @@
 from playwright.sync_api import expect
-from test_browser_modules import browser_session, live_server  # noqa: F401
+from test_browser_modules import browser_session, live_server, open_view  # noqa: F401
 
 
 def test_file_operations_continue_inline_across_navigation_and_reload(live_server):
@@ -19,7 +19,7 @@ def test_file_operations_continue_inline_across_navigation_and_reload(live_serve
     services.files.execute_operation = delayed
     playwright, browser, page, errors = browser_session(base_url)
     try:
-        page.locator('[data-view="files"]').click()
+        open_view(page, "files")
         page.locator('#file-browser-host .file-row[data-path="note.txt"] .file-check').check()
         page.locator("#file-browser-host .file-more-menu > summary").click()
         page.locator("#file-browser-host").get_by_role("button", name="复制", exact=True).click()
@@ -31,7 +31,7 @@ def test_file_operations_continue_inline_across_navigation_and_reload(live_serve
         assert page.locator("#modal").is_hidden()
         page.locator('[data-view="home"]').click()
         page.reload()
-        page.locator('[data-view="files"]').click()
+        open_view(page, "files")
         expect(page.locator(".file-inline-task")).to_be_visible()
         release.set()
         expect(page.locator(".file-inline-task")).to_contain_text("操作完成", timeout=20000)

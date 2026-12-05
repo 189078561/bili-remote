@@ -1,6 +1,6 @@
 """Isolated empty/error/long-content states at the approved viewports."""
 from playwright.sync_api import expect
-from test_browser_modules import browser_session, live_server
+from test_browser_modules import browser_session, live_server, open_view
 from tests.v2.integration.test_final_ui import ARTIFACTS
 from tests.v2.integration.test_final_product import seed
 from tests.v2.workbench.test_browser import show_panel
@@ -22,12 +22,12 @@ def test_final_ui_empty_and_long_content_matrix(live_server):
             for width,height in ((1440,900),(390,844)):
                 page.set_viewport_size({'width':width,'height':height})
                 for view in ('home','files','publish','download'):
-                    page.locator(f'.app-tabs [data-view={view}]').click()
+                    open_view(page, view)
                     if view=='home':expect(page.locator('#home-resources')).to_contain_text('还没有')
                     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(theme,width,view)
                     page.screenshot(path=str(ARTIFACTS/f'{view}-empty-{width}-{theme}.png'))
         source=seed(app);target=source.with_name(('合成资源_长名称_多语言_'*6)+'.S01E01.mp4');source.rename(target)
-        page.locator('.app-tabs [data-view=files]').click()
+        open_view(page, 'files')
         page.locator('#file-browser-host .fb-tree-toggle').click()
         page.locator('#file-browser-host .file-tree-pane').get_by_role('button',name='刷新',exact=True).click()
         page.keyboard.press('Escape')

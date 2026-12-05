@@ -451,6 +451,76 @@ MIGRATIONS: tuple[tuple[int, str, str], ...] = (
             outputs_json TEXT NOT NULL DEFAULT '[]'
         );
     """),
+    (7, "pipeline_runs", """
+        CREATE TABLE IF NOT EXISTS pipeline_runs (
+            id TEXT PRIMARY KEY,
+            source_url TEXT NOT NULL,
+            active_key TEXT NOT NULL,
+            api_mode TEXT NOT NULL,
+            scope TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            cover_url TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL,
+            stage TEXT NOT NULL,
+            output_dir TEXT NOT NULL DEFAULT '',
+            warnings_json TEXT NOT NULL DEFAULT '[]',
+            error TEXT,
+            state_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            started_at TEXT,
+            finished_at TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_pipeline_active
+            ON pipeline_runs(active_key)
+            WHERE status IN ('queued','parsing','downloading','finalizing','needs_action');
+        CREATE INDEX IF NOT EXISTS idx_pipeline_recent
+            ON pipeline_runs(updated_at DESC);
+        CREATE TABLE IF NOT EXISTS pipeline_items (
+            id TEXT PRIMARY KEY,
+            pipeline_id TEXT NOT NULL REFERENCES pipeline_runs(id) ON DELETE CASCADE,
+            ordinal INTEGER NOT NULL,
+            job_id INTEGER,
+            source_url TEXT NOT NULL,
+            episode_id TEXT,
+            bvid TEXT,
+            season_id TEXT,
+            ep_id TEXT,
+            cid TEXT,
+            page INTEGER,
+            title TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'queued',
+            error TEXT,
+            input_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(pipeline_id, ordinal)
+        );
+        CREATE INDEX IF NOT EXISTS idx_pipeline_items_job ON pipeline_items(job_id);
+        CREATE TABLE IF NOT EXISTS pipeline_artifacts (
+            id TEXT PRIMARY KEY,
+            pipeline_id TEXT NOT NULL REFERENCES pipeline_runs(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,
+            resource_json TEXT NOT NULL DEFAULT 'null',
+            url TEXT NOT NULL DEFAULT '',
+            task_id INTEGER,
+            record_id INTEGER,
+            created_at TEXT NOT NULL,
+            UNIQUE(pipeline_id, kind, id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_pipeline_artifacts_run ON pipeline_artifacts(pipeline_id);
+        CREATE TABLE IF NOT EXISTS pipeline_release_snapshots (
+            pipeline_id TEXT PRIMARY KEY REFERENCES pipeline_runs(id) ON DELETE CASCADE,
+            release_title TEXT NOT NULL DEFAULT '',
+            subtitle TEXT NOT NULL DEFAULT '',
+            overview TEXT NOT NULL DEFAULT '',
+            bbcode TEXT NOT NULL DEFAULT '',
+            markdown TEXT NOT NULL DEFAULT '',
+            html TEXT NOT NULL DEFAULT '',
+            warnings_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL
+        );
+    """),
 )
 
 
@@ -472,7 +542,7 @@ DEFAULT_SETTINGS = {
     "rename_default_season": "01",
     "rename_default_source": "",
     "rename_custom_sources": "[]",
-    "app_default_view": "files",
+    "app_default_view": "home",
     "file_browser_page_size": "100",
     "file_browser_default_sort": "natural",
     "file_browser_default_direction": "asc",
@@ -483,6 +553,8 @@ DEFAULT_SETTINGS = {
     "torrent_default_private": "true",
     "torrent_default_piece_length": "auto",
     "torrent_default_source": "",
+    "pipeline_default_scope": "auto",
+    "pipeline_default_api_mode": "auto",
     "qbittorrent_url": "",
     "qbittorrent_username": "",
     "qbittorrent_password": "",

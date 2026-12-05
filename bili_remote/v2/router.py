@@ -121,6 +121,10 @@ def register(app,services):
     def openapi_document(): return app.openapi()
 
     app.include_router(router)
+    from .pipeline.router import create_router as pipeline_router
+    app.include_router(
+        pipeline_router(runtime, authenticate=authenticate, csrf=csrf)
+    )
 
     # Module routers validate dictionaries internally for standalone compatibility.
     # Publish their shared context types in the assembled application's OpenAPI.

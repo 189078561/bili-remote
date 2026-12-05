@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
-from test_browser_modules import browser_session
+from test_browser_modules import browser_session, open_view
 from test_browser_modules import live_server as shared_live_server
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -582,7 +582,7 @@ def test_module03_signed_in_main_page_inline_media_and_layout(live_server):
         host.locator('[data-wb=screenshot-presets-toggle]').click()
         host.locator('[data-tool-settings]').click()
         expect(page.locator('#settings-view')).to_be_visible()
-        page.locator('.app-tabs [data-view=publish]').click()
+        open_view(page, 'publish')
         page.set_viewport_size({'width':390,'height':844})
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert not errors, errors

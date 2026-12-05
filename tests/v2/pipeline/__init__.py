@@ -1,0 +1,1 @@
+"""Automatic pipeline tests."""

@@ -72,3 +72,26 @@
 迁移仅在合成的 v1..4 历史数据库上验收自动备份、升级、重复初始化和数据保留；禁在生产上做验收。V2 工作台完整使用过程须证明未写入 publish_sessions/release_projects/media_metadata 草稿或将文案塞入任务表/localStorage。新任务 project_id=NULL，通知和进度刷新可恢复，取消、重试、执行幂等和文件冲突均有证据。
 
 所有待确认架构选择和真实服务能力写入交付说明，经用户审阅后才进入相应开发/集成步骤；架构确认不等于部署授权。部署、旧表删除、旧数据清理都不属于本次任务。
+
+## 自动流水线验收（2026-12-05，codex/pipeline-v2）
+
+本轮在独立 worktree `/Users/ananiu/Documents/bili-remote-pipeline-v2` 实现，基线 `1036d04`；主工作区未改动，未提交、未推送、未部署。
+
+| 验收项 | 证据 |
+| --- | --- |
+| 一键创建与重复抑制 | `tests/v2/pipeline/test_api.py`：未登录 401、无 CSRF 403、非法链接 422 且不写库；`test_repository.py`：同 `active_key` 返回原流程 |
+| 持久化与重启恢复 | 迁移 v7；`test_additive_migration_backups_and_idempotency[1..6]` 验证自动备份和升级；`active_runs` 重启后仍可恢复 |
+| 下载推进与失败隔离 | `test_all_completed_items_advance_to_finalizing_and_repeat_is_idempotent`、`test_one_failed_item_does_not_hide_completed_items` |
+| 自动范围判断 | 多 P 普通视频默认单集，`ss` 番剧季链接下载正片，`ep` 链接单集；不依赖 yt-dlp 的 playlist 标记 |
+| 只读发布快照 | `test_publish_snapshot_is_immutable_after_first_write`：重复保存不覆盖首份内容 |
+| 分享与登录回跳 | `tests/v2/pipeline/test_share.py`：链接/分享文案提取、`next` 白名单、未登录登录页、已登录渲染 meta 且不写库、无链接 303 |
+| 首页工作台 | `templates/v2/shared/home.html` + `static/v2/shared/home.js`：粘贴、时间线、条目进度、产物链接、重试/取消；高级工具折叠在导航菜单 |
+| 设置迁移 | `PIPELINE_GROUP` 提供默认下载范围与解析接口；`app_default_view` 默认首页 |
+
+运行结果（解释器 `/Users/ananiu/Documents/bili-remote/.venv/bin/python`）：
+
+- `python3 scripts/dev_test.py pipeline`：23 passed，1 skipped（跳过项为 Playwright 浏览器不可用）。
+- `python3 scripts/dev_test.py smoke`：25 passed。
+- 全量 `pytest tests -q -ra`：427 passed，55 failed，106 skipped。失败均为环境或基线问题：Playwright Chromium 未安装、ffmpeg 缺少 `libx265.215.dylib`、中文字体缺失、macOS 大小写不敏感目录冲突，以及基线已有的 `test_busy_pointer_and_hover_regressions` 与 workbench `sessionStorage` 断言；已在主工作区基线复核对应失败。
+
+限制：未执行真实 B 站/TMDB/PT-Gen/图床/qBittorrent 在线验收；未验证真实媒体文件全链路；浏览器触控与视觉矩阵需在安装 Chromium 和修复 ffmpeg 依赖后重跑。PT 提交与 qBittorrent 添加保持人工，未纳入自动流水线。

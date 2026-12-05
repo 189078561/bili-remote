@@ -78,9 +78,23 @@ def browser_session(base_url, *, legacy=False):
         page.goto(base_url)
         page.locator("#password").fill("test-password")
         page.locator("#login-form button[type=submit]").click()
-        page.locator(".app-tabs [data-view=files]").wait_for()
+        page.locator(".app-tabs [data-view=home]").wait_for()
+        tools = page.locator("#app-tools")
+        if not tools.evaluate("node => node.open"):
+            tools.locator("summary").click()
     except Exception:
         browser.close()
         playwright.stop()
         raise
     return playwright, browser, page, errors
+
+
+def open_view(page, view):
+    """Navigate through the header, expanding the advanced-tools popover if needed."""
+    if view in {"files", "publish", "download"}:
+        tools = page.locator("#app-tools")
+        if not tools.evaluate("node => node.open"):
+            tools.locator("summary").click()
+    page.locator(
+        "#settings-entry" if view == "settings" else f'.app-tabs [data-view="{view}"]'
+    ).click()

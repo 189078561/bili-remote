@@ -105,3 +105,22 @@ PT-Gen 当前本地代码使用配置的 ptgen_url；若末段是 /info，则搜
 现有所有路由及旧 SQLite 表保留。新工作台不得调用旧 `/api/releases*`、`/api/publish/sessions*`、`/api/media/metadata` 保存端点来维持状态，不能恢复旧草稿 UI。旧兼容接口的存在不代表它们是 V2 的依赖。
 
 各模块交付独立 APIRouter 和无全局副作用服务工厂，测试可以在自建 FastAPI 应用中注册 router；不得修改 web.py/services.py 绕过公共文件归属。整合会话一次性落实模型、存储、任务 handler、导航和注册；新增接口应以机器可检的 schema 和失败样例做最终契约测试。
+
+## 自动流水线接口（已实现）
+
+所有 `/api/v2/pipelines*` 使用现有会话 Cookie；写操作同时要求 `X-CSRF-Token`。错误沿用 V2 统一 `detail` 对象，URL 无效/状态参数无效返回 422，未登录 401，CSRF 失败 403，流程不存在 404，状态不允许重试返回 409。
+
+| 方法/路径 | 请求 | 返回 |
+| --- | --- | --- |
+| POST /api/v2/pipelines | `{url,api_mode:auto/web/tv,scope:auto/current/season}` | 流程对象 + `created`；同一 `active_key` 的活跃流程已存在时返回原流程且 `created=false` |
+| GET /api/v2/pipelines | `limit=1..200,status?` | `{items:[run...]}`，按 `updated_at` 降序，附 `item_counts` |
+| GET /api/v2/pipelines/{id} | 无 | run + items + artifacts + snapshot |
+| POST /api/v2/pipelines/{id}/retry | 空对象 | 失败条目重新入队并回到下载阶段；无失败条目时重试最终制作 |
+| POST /api/v2/pipelines/{id}/cancel | 空对象 | 取消未完成下载/制作任务；已下载文件保留 |
+| DELETE /api/v2/pipelines/{id} | 空对象 | 删除流程记录、条目、产物与发布快照；先取消未完成下载/制作任务，已下载文件保留在磁盘 |
+
+创建接口接受的输入包括完整 B 站 URL、`b23.tv` 短链、分享文案中的链接，以及裸 `BV/av/ep/ss` 编号。`api_mode=auto` 时优先使用已登录 TV 接口，否则 Web；`scope=auto` 时番剧季链接下载全部正片，普通视频和多 P 视频只下载当前集（以默认选集/URL 参数为准）。服务端在创建前校验链接，非法输入不写库。
+
+分享入口：`GET /share?title=&text=&url=` 从参数中提取第一个 B 站链接。未登录时渲染登录页并携带 `next`，登录后回到分享页；已登录时在 HTML 中写入 `share-url` meta，前端切到首页并自动创建流水线。无可识别链接返回 303 到 `/`。`/share` 自身是只读 GET，不在服务端写库，也不因刷新重复创建流程（前端提交后清理 meta 和历史记录）。
+
+`share_target` 配置位于 `/static/manifest.webmanifest`，Service Worker `/sw.js` 只做网络优先的空缓存策略，不缓存 HTML、API、媒体或发布资料。

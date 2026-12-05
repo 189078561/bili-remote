@@ -146,8 +146,10 @@ class Services:
         self.manager.start()
         self.maintenance.start()
         self.processing.start()
+        self.v2.pipeline.start()
 
     async def shutdown(self) -> None:
+        await self.v2.pipeline.stop()
         await self.processing.stop()
         await self.maintenance.stop()
         await self.manager.stop()

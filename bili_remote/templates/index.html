@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf }}">
+  <meta name="share-url" content="{{ share_url or '' }}">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
   <title>{{ app_name }}</title>
   <link rel="stylesheet" href="/static/styles.css?v={{ asset_version }}">
   <link rel="stylesheet" href="/static/workspace.css?v={{ asset_version }}">
@@ -242,6 +246,11 @@
     <details class="task-notices"><summary>本次通知</summary><div id="task-center-notices"><p class="empty">暂无新通知</p></div></details>
   </aside>
   <div id="app-notifications" class="app-notifications" aria-live="polite" aria-relevant="additions"></div>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+    }
+  </script>
   <script src="/static/app.js?v={{ asset_version }}"></script>
   <script src="/static/v2/shared/shell.js?v={{ asset_version }}"></script>
   <script src="/static/file-browser.js?v={{ asset_version }}"></script>

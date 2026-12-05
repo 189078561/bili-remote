@@ -36,6 +36,7 @@ def test_settings_registry_has_unique_complete_definitions(settings) -> None:
         "image_host",
         "torrents",
         "release",
+        "pipeline",
         "maintenance",
     ]
     assert set(SOURCE_DEFAULTS) == {"WEB-DL", "WEBRip", "BluRay", "HDTV", "DVD"}
@@ -178,7 +179,7 @@ def test_settings_reject_unknown_or_invalid_values_without_partial_write(setting
         assert invalid_runtime.status_code == 422
 
         after = client.get("/api/settings").json()["values"]
-        assert after["app_default_view"] == before["app_default_view"] == "files"
+        assert after["app_default_view"] == before["app_default_view"] == "home"
         assert after["file_browser_page_size"] == before["file_browser_page_size"]
         assert after["aria2_connections"] == before["aria2_connections"]
 
@@ -283,7 +284,7 @@ def test_active_download_blocks_only_idle_runtime_settings(settings, monkeypatch
         )
         assert blocked.status_code == 409
         assert services.settings.line_compare_enabled is True
-        assert client.get("/api/settings").json()["app_default_view"] == "files"
+        assert client.get("/api/settings").json()["app_default_view"] == "home"
 
         maintenance = client.put(
             "/api/settings", json={"values": {"log_retention_days": 14}}

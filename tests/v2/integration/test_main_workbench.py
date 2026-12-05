@@ -2,7 +2,7 @@ import subprocess
 import re
 from playwright.sync_api import expect
 from tests.v2.workbench.test_browser import show_panel
-from test_browser_modules import browser_session, live_server
+from test_browser_modules import browser_session, live_server, open_view
 
 
 def test_main_page_real_resource_naming_publish_and_rule_memory(live_server):
@@ -43,7 +43,7 @@ def test_main_page_real_resource_naming_publish_and_rule_memory(live_server):
         show_panel(page)
         expect(page.locator('[data-edit="release_title"]')).to_have_value('Manual keeps this')
         page.reload()
-        page.locator('[data-view="publish"]').click()
+        open_view(page, 'publish')
         expect(page.locator('[data-edit="release_title"]')).to_have_value('')
         assert not any(any(endpoint in url for endpoint in ['/api/releases','/api/publish/sessions','/api/media/metadata']) for url in writes)
         assert not errors,errors

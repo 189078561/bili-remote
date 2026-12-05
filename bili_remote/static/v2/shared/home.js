@@ -1,71 +1,301 @@
-/* Read-only overview of real files, downloads and task artifacts. No publication drafts. */
+/* One-click pipeline workbench: paste a link, watch durable progress, use the ready snapshot. */
 (() => {
-  const $=id=>document.getElementById(id);
-  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
-  const status={queued:'排队中',running:'进行中',completed:'已完成',failed:'失败',cancelled:'已取消',auth_required:'需要登录'};
-  const types={v2_media_probe:'媒体探测',v2_media_report:'媒体报告',torrent_build:'种子制作',screenshot:'截图',screenshot_collage:'拼图',image_upload:'图床上传',v2_rename_apply:'重命名',v2_rename_undo:'撤销重命名'};
-  let pending,results=[],list='recent';
-  function action(label,run){const b=node('button',label,'button ghost small');b.type='button';b.onclick=async()=>{b.disabled=true;try{await run();}catch(e){AppNotice.show(e.message,true);}finally{b.disabled=false;}};return b;}
-  function icon(name,cls='home-resource-icon') {const holder=node('span',null,cls),svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),use=document.createElementNS('http://www.w3.org/2000/svg','use');svg.setAttribute('class','ws-icon');svg.setAttribute('aria-hidden','true');use.setAttribute('href',`/static/v2/shared/icons.svg#${name}`);svg.append(use);holder.append(svg);return holder;}
-  function renderResources() {
-    const host=$('home-resources');host.replaceChildren();
-    const result=results[list==='recent'?0:2];
-    if(!result)return;
-    if(result.status==='rejected'){host.append(node('p',`资源读取失败：${result.reason.message}`,'home-state home-error'));return;}
-    const items=list==='recent'?(result.value.items||[]).filter(x=>x.is_dir||x.kind==='video').slice(0,6):result.value.filter(x=>x.status==='completed').slice(0,6);
-    if(!items.length){host.append(node('p',list==='recent'?'还没有可处理的视频或目录。打开文件管理浏览资源，或添加一次下载。':'暂无已完成的下载。完成后可以在这里打开资源。','home-state'));return;}
-    for(const item of items){
-      const download=list==='downloads',row=node('article',null,'home-resource'),copy=node('div',null,'home-resource-copy');
-      const date=download?(item.finished_at||item.created_at):item.mtime_ns?new Date(Number(item.mtime_ns)/1e6).toLocaleDateString('zh-CN'):'';
-      copy.append(node('strong',download?(item.title||`下载 #${item.id}`):item.name),node('small',download?`下载完成${date?' · '+date:''}`:[item.is_dir?'目录':formatBytes(item.size_bytes),date].filter(Boolean).join(' · ')));
-      const actions=node('div',null,'home-resource-actions');
-      actions.append(action('进入工作台',()=>download?AppResources.openDownload(item):AppResources.openWorkbench([{...item,root_key:'downloads'}])));
-      const open=action('打开文件',()=>download?AppResources.openDownload(item,'files'):AppResources.openFiles({root_key:'downloads',relative_path:item.relative_path,kind:item.is_dir?'directory':'file'}));
-      open.classList.add('home-open-file');actions.append(open);row.append(icon(item.is_dir?'folder':'film'),copy,actions);host.append(row);
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const node = (tag, text, cls) => {
+    const item = document.createElement(tag);
+    if (text != null) item.textContent = text;
+    if (cls) item.className = cls;
+    return item;
+  };
+  const statuses = {
+    queued: "排队中", parsing: "解析中", downloading: "下载中", finalizing: "自动制作中",
+    needs_action: "需要处理", ready: "待发布资料已就绪", failed: "失败", cancelled: "已取消"
+  };
+  const stages = [
+    ["resolve", "解析"], ["download", "下载"], ["metadata", "资料匹配"],
+    ["screenshots", "截图"], ["report", "媒体报告"], ["torrent", "制种"], ["snapshot", "发布资料"]
+  ];
+  const stageNames = Object.fromEntries(stages);
+  const itemStatus = {queued: "排队", running: "下载中", completed: "完成", failed: "失败", cancelled: "取消"};
+  let runs = [], current = null, timer = null, busy = false;
+
+  function button(label, run, cls = "button ghost small") {
+    const item = node("button", label, cls);
+    item.type = "button";
+    item.onclick = async () => {
+      if (item.disabled) return;
+      item.disabled = true;
+      try { await run(); } catch (error) { notice(error.message, true); }
+      finally { item.disabled = false; }
+    };
+    return item;
+  }
+  function notice(text, error = false) {
+    if (window.AppNotice) AppNotice.show(text, error);
+    else if (error) alert(text);
+  }
+  function time(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    return Number.isNaN(date.valueOf()) ? "" : date.toLocaleString("zh-CN", {month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"});
+  }
+  async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const area = node("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.cssText = "position:fixed;top:-1000px;left:-1000px;opacity:0";
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    if (!copied) throw new Error("复制失败，请手动选择文本");
+  }
+  function stepState(run, index) {
+    if (run.status === "ready") return "done";
+    if (run.status === "cancelled") return "cancelled";
+    if (run.status === "needs_action") {
+      const stage = run.stage || "resolve";
+      const position = stages.findIndex(([key]) => key === stage || key === "snapshot" && stage === "ready");
+      if (position < 0) return index === 0 ? "error" : "pending";
+      return index < position ? "done" : index === position ? "error" : "pending";
+    }
+    if (run.status === "queued") return index === 0 ? "active" : "pending";
+    if (run.status === "parsing") return index === 0 ? "active" : "pending";
+    if (run.status === "downloading") return index === 0 ? "done" : index === 1 ? "active" : "pending";
+    if (run.status === "finalizing") {
+      if (index < 2) return "done";
+      const stepKeys = ["metadata", "screenshots", "report", "torrent", "snapshot"];
+      const steps = run.state && run.state.steps || {};
+      for (let cursor = 0; cursor < stepKeys.length; cursor += 1) {
+        if (steps[stepKeys[cursor]] !== "done") {
+          const relative = index - 2;
+          if (relative < cursor) return "done";
+          return relative === cursor ? "active" : "pending";
+        }
+      }
+      return index === stages.length - 1 ? "active" : "done";
+    }
+    return "pending";
+  }
+  function renderTimeline(run) {
+    const timeline = node("ol", null, "pipeline-steps");
+    stages.forEach(([key, label], index) => {
+      const state = stepState(run, index);
+      const item = node("li", null, `pipeline-step ${state}`);
+      item.append(node("span", String(index + 1), "pipeline-step-index"), node("span", label));
+      timeline.append(item);
+    });
+    return timeline;
+  }
+  function snapshotActions(run) {
+    const actions = node("div", null, "button-row pipeline-snapshot-actions");
+    const snapshot = run.snapshot || {};
+    if (snapshot.release_title) actions.append(node("p", snapshot.release_title, "pipeline-release-title"));
+    if (snapshot.bbcode) {
+      actions.append(button("复制 BBCode", async () => {
+        await copyText(snapshot.bbcode);
+        notice("BBCode 已复制");
+      }, "button secondary small"));
+    }
+    for (const artifact of run.artifacts || []) {
+      if (!artifact.url) continue;
+      let url;
+      try { url = new URL(artifact.url, location.href); } catch { continue; }
+      if (!["http:", "https:"].includes(url.protocol)) continue;
+      const labels = {torrent: "下载种子", report: "查看媒体报告", screenshot: "打开截图", collage: "打开拼图"};
+      if (!labels[artifact.kind]) continue;
+      const link = node("a", labels[artifact.kind], "button ghost small");
+      link.href = url.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      actions.append(link);
+    }
+    if (snapshot.warnings && snapshot.warnings.length) {
+      actions.append(node("p", snapshot.warnings.slice(0, 3).join("；"), "muted"));
+    }
+    return actions;
+  }
+  async function removeRun(run) {
+    const label = run.title || `流程 ${run.id.slice(0, 8)}`;
+    const message = `删除流程“${label}”？将取消未完成的下载与制作任务，已下载文件保留在磁盘上，记录与发布资料快照一并删除。`;
+    if (!confirm(message)) return;
+    try {
+      await api(`/api/v2/pipelines/${encodeURIComponent(run.id)}`, {method: "DELETE"});
+      if (current && current.id === run.id) current = null;
+      notice("流程已删除");
+      await load();
+    } catch (error) {
+      notice(error.message, true);
     }
   }
-  function renderTasks(result) {
-    const host=$('home-tasks'),artifacts=$('home-artifacts');host.replaceChildren();artifacts.replaceChildren();
-    if(result.status==='rejected'){host.append(node('p',`任务读取失败：${result.reason.message}`,'home-state home-error'));artifacts.append(node('p','产物暂不可用','home-state'));return;}
-    const tasks=result.value.items||[],active=tasks.filter(t=>['queued','running','failed','auth_required'].includes(t.status)).slice(0,5);
-    if(!active.length)host.append(node('p','当前没有进行中或需要处理的任务。','home-state'));
-    for(const task of active){
-      const row=node('article',null,'home-task'),copy=node('div',null,'home-task-copy');row.dataset.status=task.status;
-      const title=node('div',null,'home-task-title');title.append(node('strong',task.title||`${task.kind==='download'?'下载':types[task.task_type]||'媒体任务'} #${task.id}`),node('small',status[task.status]||task.status));copy.append(title);
-      if(task.status==='running'){const progress=node('progress');progress.max=100;progress.setAttribute('aria-label','任务进度');if(task.progress!=null)progress.value=Math.min(100,Math.max(0,task.progress));copy.append(progress);if(task.progress!=null)copy.append(node('small',`${Math.round(task.progress)}%`));}
-      if(task.error)copy.append(node('p',task.error,'home-error'));
-      const actions=node('div',null,'home-task-actions');
-      if(task.retry_allowed)actions.append(action('重试',async()=>{await api(`/api/v2/tasks/${task.kind}/${task.id}/retry`,{method:'POST'});await load();}));
-      actions.append(action('查看任务',()=>document.querySelector('#task-center-toggle').click()));row.append(copy,actions);host.append(row);
+  function renderCurrent() {
+    const host = $("pipeline-current");
+    if (!host) return;
+    host.replaceChildren();
+    if (!current) {
+      host.append(node("p", "还没有自动流程。把 B 站链接粘贴到上方即可开始。", "home-state"));
+      return;
     }
-    const seen=new Set();
-    for(const task of tasks.filter(t=>t.status==='completed')) for(const artifact of task.artifact_refs||[]) {
-      const key=`${artifact.kind}:${artifact.id}`;if(seen.has(key)||seen.size>=5)continue;
-      let url;try{url=new URL(artifact.url,location.href);if(!artifact.url||!['http:','https:'].includes(url.protocol)||url.username||url.password)continue;}catch{continue;}
-      seen.add(key);const row=node('a',null,'home-artifact');row.href=url.href;row.target='_blank';row.rel='noopener noreferrer';
-      const copy=node('span');copy.append(node('strong',artifact.resource?.relative_path?.split('/').at(-1)||({report:'媒体报告',torrent:'种子文件',screenshot:'截图',collage:'缩略图',upload:'图床链接'})[artifact.kind]||'工具产物'),node('small',`任务 #${task.id}`));row.append(icon(['screenshot','collage','upload'].includes(artifact.kind)?'image':'file','home-artifact-icon'),copy);artifacts.append(row);
+    const head = node("div", null, "pipeline-current-head");
+    const copy = node("div");
+    copy.append(node("h3", current.title || `流程 ${current.id.slice(0, 8)}`));
+    copy.append(node("p", `${statuses[current.status] || current.status}${current.stage ? " · " + (stageNames[current.stage] || current.stage) : ""} · ${time(current.updated_at)}`, "muted"));
+    head.append(copy, node("span", statuses[current.status] || current.status, `status-pill ${current.status}`));
+    host.append(head, renderTimeline(current));
+    const counts = current.item_counts || {};
+    if (counts.total) {
+      const progress = node("progress");
+      progress.max = counts.total;
+      progress.value = counts.completed || 0;
+      progress.setAttribute("aria-label", "条目完成进度");
+      host.append(progress, node("p", `条目 ${counts.completed || 0}/${counts.total} 完成${counts.failed ? ` · ${counts.failed} 个需要处理` : ""}`, "muted"));
+    } else if (current.items && current.items.length) {
+      host.append(node("p", `${current.items.filter(item => item.status === "completed").length}/${current.items.length} 个条目完成`, "muted"));
     }
-    if(!seen.size)artifacts.append(node('p','还没有可用的工具产物。','home-state'));
+    if (current.error) host.append(node("p", current.error, "form-error"));
+    if (current.warnings && current.warnings.length) host.append(node("p", current.warnings.slice(0, 3).join("；"), "muted"));
+    if (current.items && current.items.length > 0) {
+      const list = node("div", null, "pipeline-items");
+      for (const item of current.items.slice(0, 8)) {
+        const row = node("div", null, "pipeline-item");
+        row.append(node("span", item.title || item.episode_id || `条目 ${item.ordinal + 1}`), node("small", itemStatus[item.status] || item.status));
+        if (item.error) row.append(node("small", item.error, "form-error"));
+        list.append(row);
+      }
+      host.append(list);
+    }
+    if (current.snapshot) host.append(snapshotActions(current));
+    const actions = node("div", null, "button-row");
+    if (["needs_action", "failed"].includes(current.status)) {
+      actions.append(button("重试未完成步骤", async () => {
+        const updated = await api(`/api/v2/pipelines/${encodeURIComponent(current.id)}/retry`, {method: "POST"});
+        current = updated; await load();
+      }, "button primary small"));
+    }
+    if (["queued", "parsing", "downloading", "finalizing"].includes(current.status)) {
+      actions.append(button("取消流程", async () => {
+        if (!confirm("取消后已下载文件会保留，但不会再自动制作。确定取消？")) return;
+        current = await api(`/api/v2/pipelines/${encodeURIComponent(current.id)}/cancel`, {method: "POST"});
+        await load();
+      }));
+    }
+    actions.append(button("删除流程", async () => {
+      await removeRun(current);
+    }, "button ghost small danger"));
+    if (actions.children.length) host.append(actions);
   }
-  async function load(){
-    if(pending)return pending;
-    if(!$('home-resources'))return;
-    const refresh=$('home-refresh');refresh.disabled=true;
-    pending=(async()=>{
-      results=await Promise.allSettled([api('/api/files/browse?root_key=downloads&page_size=30&sort=mtime&direction=desc'),api('/api/v2/tasks?limit=100'),api('/api/jobs?limit=100')]);
-      renderResources();renderTasks(results[1]);
-      $('home-system-status').textContent=results.every(x=>x.status==='fulfilled')?'目录与任务服务可用':'部分状态暂不可用，请重试';
-      $('home-updated').textContent=`更新于 ${new Date().toLocaleTimeString('zh-CN')}`;
-    })().finally(()=>{pending=null;refresh.disabled=false;});return pending;
-  }
-  document.querySelectorAll('[data-home-list]').forEach(button=>button.onclick=()=>{list=button.dataset.homeList;document.querySelectorAll('[data-home-list]').forEach(tab=>tab.setAttribute('aria-selected',String(tab===button)));renderResources();});
-  document.addEventListener('app:tasks',event=>{
-    const {kind,items}=event.detail||{};
-    if(['processing','download'].includes(kind) && results[1]?.status==='fulfilled'){
-      const retained=(results[1].value.items||[]).filter(task=>task.kind!==kind);
-      results[1]={status:'fulfilled',value:{items:[...items.map(task=>({...task,kind})),...retained].sort((a,b)=>String(b.updated_at||b.created_at||'').localeCompare(String(a.updated_at||a.created_at||'')))}};
-      renderTasks(results[1]);
+  function renderList() {
+    const host = $("pipeline-list");
+    if (!host) return;
+    host.replaceChildren();
+    if (!runs.length) {
+      host.append(node("p", "还没有流程记录。", "home-state"));
+      return;
     }
-  });
-  window.V2Home={load};
+    for (const run of runs.slice(0, 8)) {
+      const copy = node("span");
+      copy.append(node("strong", run.title || `流程 ${run.id.slice(0, 8)}`), node("small", `${statuses[run.status] || run.status} · ${time(run.updated_at)}`));
+      const remove = button("删除", async () => {
+        await removeRun(run);
+      }, "button ghost small danger");
+      remove.setAttribute("aria-label", `删除流程 ${run.title || run.id.slice(0, 8)}`);
+      const mark = node("span", run.status === "ready" ? "✓" : "›", "pipeline-run-mark");
+      const row = node("div", null, `pipeline-run${current && current.id === run.id ? " active" : ""}`);
+      row.setAttribute("role", "button");
+      row.tabIndex = 0;
+      row.append(copy, remove, mark);
+      const select = async () => {
+        current = await api(`/api/v2/pipelines/${encodeURIComponent(run.id)}`);
+        renderCurrent(); renderList();
+      };
+      row.onclick = event => {
+        if (event.target instanceof Element && event.target.closest("button")) return;
+        select();
+      };
+      row.onkeydown = event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          if (event.target instanceof Element && event.target.closest("button")) return;
+          select();
+        }
+      };
+      host.append(row);
+    }
+  }
+  async function submit(value, automatic = false) {
+    const url = String(value || "").trim();
+    if (!url) return;
+    $("pipeline-message").textContent = "";
+    $("pipeline-submit").disabled = true;
+    try {
+      const run = await api("/api/v2/pipelines", {method: "POST", body: JSON.stringify({url})});
+      current = run;
+      $("pipeline-url").value = "";
+      notice(run.created === false ? "该链接已在处理中，已打开现有流程" : "已开始自动处理");
+      await load();
+    } catch (error) {
+      $("pipeline-message").textContent = error.message;
+      if (automatic) notice(`分享链接启动失败：${error.message}`, true);
+    } finally {
+      $("pipeline-submit").disabled = false;
+    }
+  }
+  async function load() {
+    if (busy || !$("pipeline-current")) return;
+    if ($("home-view").classList.contains("hidden")) return;
+    busy = true;
+    try {
+      const result = await api("/api/v2/pipelines?limit=30");
+      runs = result.items || [];
+      if (current) {
+        const fresh = runs.find(run => run.id === current.id);
+        if (fresh) {
+          current = await api(`/api/v2/pipelines/${encodeURIComponent(current.id)}`);
+        }
+      }
+      if (!current) {
+        const active = runs.find(run => ["queued", "parsing", "downloading", "finalizing", "needs_action"].includes(run.status));
+        if (active) current = await api(`/api/v2/pipelines/${encodeURIComponent(active.id)}`);
+      }
+      renderCurrent();
+      renderList();
+      $("home-system-status").textContent = "自动流程服务可用";
+      $("home-updated").textContent = `更新于 ${new Date().toLocaleTimeString("zh-CN")}`;
+    } catch (error) {
+      $("home-system-status").textContent = `状态读取失败：${error.message}`;
+    } finally {
+      busy = false;
+    }
+  }
+  function bind() {
+    if (!$("pipeline-form")) return;
+    $("pipeline-form").addEventListener("submit", event => {
+      event.preventDefault();
+      submit($("pipeline-url").value);
+    });
+    $("home-refresh").addEventListener("click", load);
+    document.addEventListener("app:view", event => {
+      if (event.detail.view === "home") load();
+    });
+    const share = document.querySelector('meta[name="share-url"]');
+    if (share && share.content.trim()) {
+      const value = share.content.trim();
+      share.content = "";
+      window.history.replaceState({view: "home"}, "", "/");
+      submit(value, true);
+    }
+    load();
+    timer = setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 3000);
+    window.addEventListener("beforeunload", () => clearInterval(timer));
+  }
+  window.V2Home = {load, submit};
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind);
+  else bind();
 })();

@@ -96,3 +96,22 @@ flowchart TD
 ## 外部服务核验边界
 
 现有 `metadata.py` 证明适配器支持 TMDB v3 搜索/详情，以及两种 PT-Gen 搜索路径和 `apikey` 查询参数，但这只是本地实现证据。实际服务版本、权限、字段及 Bangumi 能力尚未进行新的在线认证核验；不能把容器运行或 mock 通过写为实测通过。后续 naming 任务须用开发凭据验证真实只读接口，保存脱敏结构样本和能力报告，失败不阻塞离线命名与人工输入。不得取用生产密钥或 Cookie。
+
+## 自动流水线（codex/pipeline-v2 已实现）
+
+首页工作台把原来的多步手工操作收敛为一条链路：粘贴链接或通过 PWA 分享进入 `/share`，后台依次执行解析、批量下载、资料匹配、截图、媒体报告、制种，最后保存只读发布快照。用户只负责粘贴与查看；PT 提交和 qBittorrent 添加仍然人工确认。
+
+实现位于 `bili_remote/v2/pipeline/`：
+
+| 组件 | 职责 |
+| --- | --- |
+| PipelineRepository | 持久化 `pipeline_runs`、`pipeline_items`、`pipeline_artifacts`、`pipeline_release_snapshots`；活跃流程唯一索引防止重复提交 |
+| PipelineCoordinator | 单进程 asyncio 协调器；按持久化状态推进一个阶段，重启后从未完成阶段恢复 |
+| pipeline router | 认证 + CSRF 的创建、列表、详情、重试、取消接口 |
+| 首页工作台 | 提交链接、时间线、条目进度、产物链接、重试/取消、待发布资料 |
+
+协调器不新增第二套执行队列：下载仍写 `jobs`，截图/报告/制种仍写 `processing_tasks`。下载完成、任务结束和下载器轮询都会唤醒协调器；防重复触发由 `pipeline_runs.active_key` 唯一索引和进程内 run 锁共同保证。
+
+状态机：`queued → parsing → downloading → finalizing → ready`；失败进入 `needs_action`（可重试）或 `failed`，用户取消进入 `cancelled`。`finalizing` 内部步骤为 `metadata → screenshots → report → torrent → snapshot`，每步完成后写入 `state_json.steps`，因此任务超时或进程重启后不会重复执行已完成步骤。
+
+失败隔离：单个下载条目失败不会阻塞其他条目；资料匹配、截图或报告失败会记录 warning 并继续，只有无法生成发布快照或无法创建种子时才进入 `needs_action`。自动流程不自动改名、不移动文件、不覆盖目标、不向 PT 站提交、不添加 qBittorrent。发布快照只写一次（`INSERT OR IGNORE`），后续重试不会覆盖已保存内容。

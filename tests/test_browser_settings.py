@@ -54,12 +54,17 @@ def live_server(settings) -> Iterator[tuple[str, object]]:
 
 
 def test_settings_center_desktop_and_mobile_browser_flow(live_server) -> None:
+    from test_browser_modules import open_view
+
     playwright_api = pytest.importorskip("playwright.sync_api")
     base_url, app = live_server
+    playwright = None
     try:
         playwright = playwright_api.sync_playwright().start()
         browser = playwright.chromium.launch()
     except playwright_api.Error as exc:
+        if playwright is not None:
+            playwright.stop()
         pytest.skip(f"Playwright 浏览器不可用：{exc}")
 
     try:
@@ -79,6 +84,7 @@ def test_settings_center_desktop_and_mobile_browser_flow(live_server) -> None:
         page.locator("#login-form button[type=submit]").click()
         page.wait_for_url(f"{base_url}/")
 
+        page.locator("#app-tools summary").click()
         page.locator('[data-view="download"]').click()
         page.locator("#download-view").wait_for(state="visible")
         page.locator("#settings-entry").click()
@@ -114,7 +120,7 @@ def test_settings_center_desktop_and_mobile_browser_flow(live_server) -> None:
         )
         assert app.state.services.database.get_settings()["file_browser_page_size"] == "140"
 
-        page.locator('.app-tabs [data-view="download"]').click()
+        open_view(page, "download")
         page.wait_for_url(f"{base_url}/")
         page.locator("#download-view").wait_for(state="visible")
 
@@ -135,7 +141,7 @@ def test_settings_center_desktop_and_mobile_browser_flow(live_server) -> None:
 
 def test_collage_preview_and_persisted_settings(live_server):
     from playwright.sync_api import expect
-    from test_browser_modules import browser_session
+    from test_browser_modules import browser_session, open_view
 
     base_url, app = live_server
     playwright, browser, page, errors = browser_session(base_url, legacy=False)
@@ -163,7 +169,7 @@ def test_collage_preview_and_persisted_settings(live_server):
         assert stored["collage_ratio"] == "square"
         page.set_viewport_size({"width": 390, "height": 844})
         expect(preview).to_be_visible()
-        page.locator('.app-tabs [data-view="publish"]').click()
+        open_view(page, "publish")
         expect(page.locator('[data-wb="screenshot-presets-toggle"]')).to_be_visible()
         expect(preview).not_to_be_visible()
         assert not errors

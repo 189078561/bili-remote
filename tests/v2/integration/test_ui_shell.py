@@ -1,5 +1,5 @@
 from playwright.sync_api import expect
-from test_browser_modules import browser_session, live_server
+from test_browser_modules import browser_session, live_server, open_view
 
 
 def test_shell_navigation_and_responsive_layout(live_server, tmp_path):
@@ -11,7 +11,7 @@ def test_shell_navigation_and_responsive_layout(live_server, tmp_path):
         for width in [390, 768, 1440]:
             page.set_viewport_size({'width': width, 'height': 1000})
             for view in ['home', 'files', 'publish', 'download', 'settings']:
-                page.locator('#settings-entry' if view == 'settings' else f'.app-tab[data-view="{view}"]').click()
+                open_view(page, view)
                 expect(page.locator(f'#{view}-view')).to_be_visible()
                 expect(page.locator('#app-page-label')).to_have_text({'home':'首页','files':'文件管理','publish':'发种工作台','download':'B站下载','settings':'设置'}[view])
                 page.wait_for_timeout(150)
@@ -79,7 +79,7 @@ def test_legacy_ui_is_gone_and_workbench_title_is_stable(live_server):
             assert page.request.get(base + '/static/' + asset).status == 404
         page.goto(base + '/?legacy=1')
         assert page.locator('#legacy-download-view, #legacy-publish-view, a[href="/legacy"]').count() == 0
-        page.locator('.app-tabs [data-view=publish]').click()
+        open_view(page, 'publish')
         region = page.locator('#publish-view [data-workbench]')
         expect(region.get_by_role('heading', level=1)).to_have_text('发种工作台')
         picker = region.locator('[data-wb=browser]')

@@ -13,9 +13,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import unquote, urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, field_validator
@@ -80,6 +81,63 @@ from .workspace import (
 APP_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=APP_DIR / "templates")
 
+_SHARE_URL = re.compile(r"https?://[^\s<>\"']+", re.I)
+_SHARE_BARE = re.compile(
+    r"(?<![\w./-])((?:www\.|m\.)?bilibili\.com/[^\s<>\"']+|b23\.tv/[^\s<>\"']+)",
+    re.I,
+)
+_SHARE_ID = re.compile(r"\b(BV[0-9A-Za-z]{10}|av[0-9]{1,20}|ep[0-9]{1,20}|ss[0-9]{1,20})\b", re.I)
+_SHARE_TRAILING = ".,;:!?)]}，。；：！？）》】」』\"'"
+
+
+def _is_bilibili_host(value: str) -> bool:
+    try:
+        host = (urlsplit(value).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return host in {"bilibili.com", "www.bilibili.com", "m.bilibili.com", "b23.tv"} or host.endswith(
+        ".bilibili.com"
+    )
+
+
+def safe_next_path(value: str | None) -> str:
+    """Only allow a single-slash local path as a post-login destination."""
+    text = str(value or "").strip()
+    if not text or len(text) > 2000:
+        return ""
+    if not text.startswith("/") or text.startswith("//"):
+        return ""
+    if "\\" in text or any(ord(char) < 32 for char in text):
+        return ""
+    path = urlsplit(text).path
+    if any(part == ".." for part in unquote(path).split("/")):
+        return ""
+    if path.startswith(("/api/", "/static/")):
+        return ""
+    return text
+
+
+def share_target_url(*values: str) -> str:
+    for value in values:
+        for match in _SHARE_URL.findall(str(value or "")):
+            candidate = match.rstrip(_SHARE_TRAILING)
+            if _is_bilibili_host(candidate):
+                return candidate
+    for value in values:
+        for match in _SHARE_BARE.findall(str(value or "")):
+            candidate = "https://" + match.rstrip(_SHARE_TRAILING)
+            if _is_bilibili_host(candidate):
+                return candidate
+    for value in values:
+        match = _SHARE_ID.search(str(value or ""))
+        if not match:
+            continue
+        identifier = match.group(1)
+        if identifier.lower().startswith("ep") or identifier.lower().startswith("ss"):
+            return f"https://www.bilibili.com/bangumi/play/{identifier}"
+        return f"https://www.bilibili.com/video/{identifier}"
+    return ""
+
 
 def asset_version() -> str:
     paths = (
@@ -107,6 +165,7 @@ def asset_version() -> str:
 class LoginRequest(BaseModel):
     username: str
     password: str
+    next: str = Field(default="", max_length=2000)
 
 
 class ResolveRequest(BaseModel):
@@ -802,6 +861,61 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/sw.js", include_in_schema=False)
+    async def service_worker() -> FileResponse:
+        return FileResponse(
+            APP_DIR / "static" / "sw.js",
+            media_type="application/javascript",
+            headers={
+                "Service-Worker-Allowed": "/",
+                "Cache-Control": "no-cache",
+            },
+        )
+
+    @app.get("/share", response_class=HTMLResponse)
+    async def share(
+        request: Request,
+        title: str = Query(default="", max_length=500),
+        text: str = Query(default="", max_length=4000),
+        url: str = Query(default="", max_length=1000),
+        service_container: Services = Depends(get_services),
+    ) -> Response:
+        target = share_target_url(url, text, title)
+        if not target:
+            response = RedirectResponse("/", status_code=303)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        token = request.cookies.get(service_container.sessions.cookie_name)
+        session = service_container.sessions.parse(token)
+        next_path = "/share?" + urlencode(
+            {key: value for key, value in (("title", title), ("text", text), ("url", url)) if value}
+        )
+        if not session:
+            response = templates.TemplateResponse(
+                request=request,
+                name="login.html",
+                context={
+                    "app_name": app_settings.app_name,
+                    "asset_version": asset_version(),
+                    "next": safe_next_path(next_path),
+                },
+            )
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        response = templates.TemplateResponse(
+            request=request,
+            name="index.html",
+            context={
+                "app_name": app_settings.app_name,
+                "csrf": session.csrf,
+                "username": session.username,
+                "asset_version": asset_version(),
+                "share_url": target,
+            },
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/", response_class=HTMLResponse)
     @app.get("/settings", response_class=HTMLResponse)
     async def index(
@@ -817,6 +931,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 context={
                     "app_name": app_settings.app_name,
                     "asset_version": asset_version(),
+                    "next": safe_next_path(request.url.path + (("?" + request.url.query) if request.url.query else "")),
                 },
             )
             response.headers["Cache-Control"] = "no-store"
@@ -829,6 +944,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "csrf": session.csrf,
                 "username": session.username,
                 "asset_version": asset_version(),
+                "share_url": "",
             },
         )
         response.headers["Cache-Control"] = "no-store"
@@ -860,7 +976,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             samesite="lax",
             path="/",
         )
-        return {"authenticated": True, "csrf": session.csrf}
+        return {
+            "authenticated": True,
+            "csrf": session.csrf,
+            "next": safe_next_path(payload.next),
+        }
 
     @app.get("/api/auth/session")
     async def session_info(
@@ -2721,7 +2841,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "rename_custom_sources": [
                 str(item) for item in custom_sources if isinstance(item, str)
             ],
-            "app_default_view": values.get("app_default_view", "files"),
+            "app_default_view": values.get("app_default_view", "home"),
             "file_browser_page_size": values.get("file_browser_page_size", 100),
             "file_browser_default_sort": values.get("file_browser_default_sort", "natural"),
             "file_browser_default_direction": values.get("file_browser_default_direction", "asc"),

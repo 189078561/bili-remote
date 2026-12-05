@@ -263,6 +263,9 @@ class ProcessingTaskManager:
                     self._settle_project(project_id, "failed")
                     self._event(project_id, "task_failed", message)
                 log(f"任务 #{task_id} 失败：{message}")
+        finally:
+            if self.v2_runtime is not None:
+                self.v2_runtime.pipeline.wake()
 
     def _mark_cancelled(
         self,

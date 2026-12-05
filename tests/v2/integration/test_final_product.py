@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 from playwright.sync_api import expect
-from test_browser_modules import browser_session, live_server  # noqa: F401
+from test_browser_modules import browser_session, live_server, open_view  # noqa: F401
 from tests.v2.workbench.test_browser import show_panel
 
 ARTIFACTS = Path(__file__).resolve().parents[3] / '.dev' / 'final-product-visual'
@@ -15,7 +15,7 @@ SIZES = [(1440,900),(1280,800),(1024,768),(768,1024),(390,844)]
 
 def navigate(page, view):
     show_panel(page)
-    page.locator('#settings-entry' if view == 'settings' else f'.app-tab[data-view="{view}"]').click()
+    open_view(page, view)
     expect(page.locator(f'#{view}-view')).to_be_visible()
 
 

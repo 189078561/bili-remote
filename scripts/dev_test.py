@@ -16,6 +16,7 @@ GROUPS = {
     "subtitle": ["tests/test_assistant_api.py"],
     "workbench": ["tests/test_assistant_api.py", "tests/test_release_tools.py"],
     "download": ["tests/test_downloader.py", "tests/test_validation.py", "tests/test_bili.py"],
+    "pipeline": ["tests/test_database.py", "tests/test_migrations.py", "tests/test_security.py"],
     "filebrowser": ["tests/test_file_service.py", "tests/test_filebrowser.py"],
     "smoke": ["tests/test_database.py", "tests/test_security.py", "tests/test_validation.py"],
     "all": ["tests"],

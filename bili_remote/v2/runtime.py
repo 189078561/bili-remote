@@ -19,6 +19,7 @@ from .storage import NamingMemoryRepository, RenameAuditRepository, DownloadOrig
 from .subtitle.memory import SubtitleRuleMemory
 from .task_center import TaskCenter
 from .download.completion import DownloadCompletionAdapter
+from .pipeline import PipelineCoordinator, PipelineRepository
 from ..file_service import current_mutation_task
 
 
@@ -46,6 +47,8 @@ class V2Runtime:
         self.resolver=MetadataResolver({})
         self.probe=MediaProbeAdapter(services.settings)
         self.adapters={}
+        self.pipeline_repository=PipelineRepository(services.database)
+        self.pipeline=PipelineCoordinator(self)
 
     def configure(self):
         # Reads only the database assigned to this service instance. Tests use tmp_path.
@@ -142,10 +145,13 @@ class V2Runtime:
             origin.update(job_id=job['id'],original_resource=ref,api_mode=job.get('api_mode','web'))
             self.origins.put(origin)
             origins.append(origin)
-        if not origins or smart_outputs: return
+        if not origins or smart_outputs:
+            self.pipeline.wake()
+            return
         # Probe/recognition is best effort and never renames or changes download status.
         adapter=self.adapters.setdefault('download-completion',DownloadCompletionAdapter(self.naming('download-completion')))
         await adapter.on_completed(job['id'],origins)
+        self.pipeline.wake()
 
     async def download_context(self,owner,job_id):
         job=self.services.database.get_job(job_id)

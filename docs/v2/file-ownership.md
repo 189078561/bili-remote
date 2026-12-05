@@ -36,3 +36,20 @@
 整合顺序：公共模型/存储协议 → naming + metadata → subtitle → workbench → download/filebrowser 联动 → 路由与主页面注册 → 数据迁移与完整回归。顺序是依赖整合顺序，不阻止各模块先完成可独立测试的实现。合并由整合会话处理，保留各分支提交，不擅自推送。
 
 五个 worktree 必须从同一 v2-integration 环境准备提交创建；不包含生产 .env、SQLite 或媒体文件。开发凭据各自随机生成于被忽略的 .env.dev，运行目录各自为 .dev/。预留回环测试服务端口依次 18121、18122、18123、18124、18125（启动前再查占用，本次不启动）。必要测试命令见对应任务文档。
+
+## 自动流水线文件归属（codex/pipeline-v2）
+
+本分支承担自动流水线的整合职责，在 `/Users/ananiu/Documents/bili-remote-pipeline-v2` 内修改公共入口；其他会话不得同时修改这些文件。未列出的既有文件语义不变。
+
+| 类型 | 文件 |
+| --- | --- |
+| 新增模块 | `bili_remote/v2/pipeline/__init__.py`、`coordinator.py`、`repository.py`、`router.py` |
+| 数据库迁移 | `bili_remote/database.py`（v7 四张表与索引；`DEFAULT_SETTINGS` 两个流水线默认值） |
+| 服务装配与生命周期 | `bili_remote/services.py`、`bili_remote/v2/runtime.py`、`bili_remote/v2/router.py`、`bili_remote/processing.py` |
+| 认证、分享与 PWA | `bili_remote/web.py`、`bili_remote/templates/index.html`、`login.html`、`static/manifest.webmanifest`、`static/sw.js`、`static/icons/*` |
+| 首页工作台 | `templates/v2/shared/home.html`、`templates/v2/shared/navigation.html`、`static/v2/shared/home.js`、`static/v2/shared/product.css`、`static/v2/shared/icons.svg` |
+| 全局导航与设置 | `bili_remote/static/app.js`、`static/settings.js`、`bili_remote/settings_registry.py` |
+| 测试 | `tests/v2/pipeline/`（api/share/repository/browser）、`tests/test_migrations.py`、`tests/v2/integration/test_migration.py`，以及为高级工具导航适配的既有浏览器测试 |
+| 文档 | `docs/v2/architecture.md`、`data-model.md`、`api-contract.md`、`acceptance.md`、`file-ownership.md` 的自动流水线章节 |
+
+新增模块只依赖既有 jobs/processing_tasks，不新增执行器；`pipeline_release_snapshots` 是只读发布资料例外，不存编辑草稿。其他会话若需扩展流水线，应新增自己的适配文件并在交付说明中提出公共文件变更，不得直接改上述公共入口。

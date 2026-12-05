@@ -332,7 +332,7 @@ GENERAL_GROUP = SettingGroup(
                     "app_default_view",
                     "默认打开页面",
                     "select",
-                    "files",
+                    "home",
                     "没有明确返回页面时，打开应用默认进入的业务页面。",
                     choices=(
                         ("home", "首页"),
@@ -1217,6 +1217,45 @@ RELEASE_GROUP = replace(
     ),
 )
 
+PIPELINE_GROUP = SettingGroup(
+    "pipeline",
+    "自动流水线",
+    "首页粘贴链接和手机分享时使用的默认行为；单个流程仍可在接口中指定。",
+    sections=(
+        SettingSection(
+            "defaults",
+            "默认范围与接口",
+            "自动流程会依次解析、下载、匹配资料、截图、生成报告、制种并保存待发布资料。",
+            fields=(
+                SettingDefinition(
+                    "pipeline_default_scope",
+                    "默认下载范围",
+                    "select",
+                    "auto",
+                    "自动：番剧与合集下载全部正片，普通视频和多 P 只下载当前集。",
+                    choices=(
+                        ("auto", "自动判断"),
+                        ("current", "仅当前集"),
+                        ("season", "全部正片"),
+                    ),
+                ),
+                SettingDefinition(
+                    "pipeline_default_api_mode",
+                    "默认解析接口",
+                    "select",
+                    "auto",
+                    "自动：已登录 TV 接口时使用 TV，否则使用 Web。",
+                    choices=(
+                        ("auto", "自动选择"),
+                        ("web", "Web"),
+                        ("tv", "TV"),
+                    ),
+                ),
+            ),
+        ),
+    ),
+)
+
 GROUPS = (
     GENERAL_GROUP,
     FILE_GROUP,
@@ -1226,6 +1265,7 @@ GROUPS = (
     IMAGE_HOST_GROUP,
     TORRENT_GROUP,
     RELEASE_GROUP,
+    PIPELINE_GROUP,
     MAINTENANCE_GROUP,
 )
 

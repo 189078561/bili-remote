@@ -5,8 +5,8 @@ const modalContent = document.querySelector("#modal-content");
 let currentQrSession = null;
 let qrTimer = null;
 let qrMode = "web";
-let currentView = "files";
-let settingsReturnView = "files";
+let currentView = "home";
+let settingsReturnView = "home";
 let appSettings = null;
 let appSettingsPromise = null;
 const modalStack = [];
@@ -31,7 +31,7 @@ const BUSINESS_VIEWS = new Set([
   "publish"
 ]);
 
-function businessView(value, fallback = "files") {
+function businessView(value, fallback = "home") {
   return BUSINESS_VIEWS.has(value) ? value : fallback;
 }
 
@@ -118,6 +118,10 @@ function switchAppView(name) {
     tab.classList.toggle("active", tab.dataset.view === name);
   });
   document.querySelector("#settings-entry").classList.toggle("active", name === "settings");
+  document.querySelector("#app-tools summary")?.classList.toggle(
+    "active",
+    ["files", "download", "publish"].includes(name)
+  );
   document.dispatchEvent(new CustomEvent("app:view", {detail: {view: name}}));
   if (name === "settings" && window.SettingsPage) window.SettingsPage.load();
   if (legacyTool) setTimeout(() => window.FileTools?.open(legacyTool), 0);
@@ -132,7 +136,7 @@ function openBusinessView(name, {push = true} = {}) {
 
 function openSettingsPage() {
   if (currentView !== "settings") {
-    settingsReturnView = businessView(currentView, appSettings?.app_default_view || "files");
+    settingsReturnView = businessView(currentView, appSettings?.app_default_view || "home");
     sessionStorage.setItem("settingsReturnView", settingsReturnView);
     window.history.pushState(
       {view: "settings", returnView: settingsReturnView, fromApp: true},
@@ -149,7 +153,7 @@ function leaveSettingsPage() {
     window.history.state?.returnView
       || sessionStorage.getItem("settingsReturnView")
       || appSettings?.app_default_view,
-    "files"
+    "home"
   );
   if (window.history.state?.view === "settings" && window.history.state?.fromApp) {
     window.history.back();
@@ -255,7 +259,11 @@ async function logoutApp() {
 }
 
 document.querySelectorAll(".app-tab").forEach(tab => {
-  tab.addEventListener("click", () => openBusinessView(tab.dataset.view));
+  if (tab.dataset.view) tab.addEventListener("click", () => openBusinessView(tab.dataset.view));
+});
+document.addEventListener("click", event => {
+  const tools = document.querySelector("#app-tools");
+  if (tools && tools.open && !tools.contains(event.target)) tools.open = false;
 });
 document.querySelectorAll(".home-open").forEach(button => {
   button.addEventListener("click", () => openBusinessView(button.dataset.target));
@@ -286,22 +294,25 @@ window.addEventListener("popstate", event => {
   if (isSettings) {
     settingsReturnView = event.state?.returnView
       || sessionStorage.getItem("settingsReturnView")
-      || "files";
+      || "home";
     switchAppView("settings");
     return;
   }
   switchAppView(businessView(
     event.state?.view || appSettings?.app_default_view,
-    "files"
+    "home"
   ));
 });
 
 window.addEventListener("DOMContentLoaded", async () => {
+  const sharePending = Boolean(
+    document.querySelector('meta[name="share-url"]')?.content.trim()
+  );
   await loadAppSettings();
   if (window.location.pathname.replace(/\/$/, "") === "/settings") {
     settingsReturnView = sessionStorage.getItem("settingsReturnView")
       || appSettings?.app_default_view
-      || "files";
+      || "home";
     window.history.replaceState(
       {view: "settings", returnView: settingsReturnView},
       "",
@@ -310,8 +321,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     switchAppView("settings");
   } else {
     const initial = businessView(
-      window.history.state?.view || appSettings?.app_default_view,
-      "files"
+      sharePending ? "home" : window.history.state?.view || appSettings?.app_default_view,
+      "home"
     );
     window.history.replaceState({view: initial}, "", "/");
     switchAppView(initial);

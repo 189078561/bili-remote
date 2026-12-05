@@ -1,5 +1,5 @@
 from playwright.sync_api import expect
-from test_browser_modules import browser_session
+from test_browser_modules import browser_session, open_view
 from tests.v2.integration.test_final_ui import live_server, ARTIFACTS
 
 def test_final_ui_download_states_and_episode_quality(live_server):
@@ -110,7 +110,7 @@ def test_final_ui_task_states_retry_and_long_content(live_server):
             for width,height in ((1440,900),(390,844)):
                 page.set_viewport_size({'width':width,'height':height})
                 for view in ('home','download'):
-                    page.locator(f'.app-tabs [data-view={view}]').click()
+                    open_view(page, view)
                     if view=='home':expect(page.locator('#home-tasks')).to_contain_text('43%')
                     else:expect(page.locator(f'.dv2-job[data-job-id="{failed}"]')).to_contain_text('连接中断')
                     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')

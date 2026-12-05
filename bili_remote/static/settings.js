@@ -112,7 +112,7 @@
       if (window.BILI_V2) {
         const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),use=document.createElementNS('http://www.w3.org/2000/svg','use');
         svg.setAttribute('class','ws-icon');svg.setAttribute('aria-hidden','true');
-        use.setAttribute('href','/static/v2/shared/icons.svg#'+({general:'home',files:'folder',downloads:'download',rename:'film',subtitle:'file',collage:'image',image_host:'image',torrent:'file',release:'film',maintenance:'settings'})[group.key]);
+        use.setAttribute('href','/static/v2/shared/icons.svg#'+({general:'home',files:'folder',downloads:'download',rename:'film',subtitle:'file',collage:'image',image_host:'image',torrent:'file',release:'film',pipeline:'film',maintenance:'settings'})[group.key]);
         svg.append(use);item.prepend(svg);
       }
       item.classList.toggle("active", group.key === activeGroup);

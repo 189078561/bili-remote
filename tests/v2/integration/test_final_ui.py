@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
-from test_browser_modules import browser_session
+from test_browser_modules import browser_session, open_view
 from test_browser_modules import live_server as shared_live_server
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -28,8 +28,8 @@ def test_final_ui_navigation_and_task_drawer(live_server):
             box = nav.bounding_box()
             assert box['y'] > height - 90 if width == 390 else box['y'] < 68
             for view in ('home', 'files', 'publish', 'download', 'settings'):
+                open_view(page, view)
                 selector = '#settings-entry' if view == 'settings' else f'.app-tabs [data-view={view}]'
-                page.locator(selector).click()
                 expect(page.locator(f'#{view}-view')).to_be_visible()
                 expect(page.locator(selector)).to_have_attribute('aria-current', 'page')
             page.locator('.app-tabs [data-view=home]').click()
@@ -41,7 +41,7 @@ def test_final_ui_navigation_and_task_drawer(live_server):
             assert page.evaluate('!document.querySelector("#app-navigation").inert')
         page.locator('.account-menu summary').click()
         page.locator('#theme-toggle').click()
-        page.locator('.app-tabs [data-view=files]').click()
+        open_view(page, 'files')
         expect(page.locator('.account-menu')).not_to_have_attribute('open', '')
         assert not errors, errors
     finally:

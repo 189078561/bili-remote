@@ -1,7 +1,56 @@
 <main id="home-view" class="page app-view">
-  <header class="product-heading"><div><h1>首页</h1><p>最近的资源与正在进行的任务</p></div><button class="button primary home-open" type="button" data-target="download"><svg class="ws-icon" aria-hidden="true"><use href="/static/v2/shared/icons.svg#download"/></svg>新建下载</button></header>
-  <div class="home-grid" id="home-summary">
-    <section class="home-section home-library"><div class="home-section-heading"><h2>最近资源</h2><button class="button ghost small home-open" type="button" data-target="files">查看全部</button></div><div class="home-resource-tabs" role="tablist" aria-label="最近资源来源"><button type="button" role="tab" aria-selected="true" data-home-list="recent">最近文件</button><button type="button" role="tab" aria-selected="false" data-home-list="downloads">下载完成</button></div><div id="home-resources" aria-live="polite"><p class="home-state">正在读取资源…</p></div><div class="home-quick-actions"><button class="button secondary home-open" type="button" data-target="files"><svg class="ws-icon" aria-hidden="true"><use href="/static/v2/shared/icons.svg#folder"/></svg>打开文件</button><button id="home-refresh" class="button ghost small" type="button">刷新状态</button></div></section>
-    <aside class="home-activity"><section class="home-section"><div class="home-section-heading"><h2>正在进行</h2><button class="button ghost small" type="button" data-open-task-center>全部任务</button></div><div id="home-tasks" aria-live="polite"><p class="home-state">正在读取任务…</p></div></section><section class="home-section home-latest"><div class="home-section-heading"><h2>最近产物</h2></div><div id="home-artifacts" aria-live="polite"><p class="home-state">正在读取产物…</p></div></section><footer class="home-status"><span id="home-system-status">正在检查状态…</span><span id="home-updated"></span></footer></aside>
+  <header class="product-heading pipeline-heading">
+    <div>
+      <p class="eyebrow">AUTO PIPELINE</p>
+      <h1>工作台</h1>
+      <p>粘贴 B 站分享链接，后台自动解析、下载、匹配资料并准备发布资料。</p>
+    </div>
+    <button class="button ghost home-open" type="button" data-target="files">打开文件</button>
+  </header>
+
+  <section class="card pipeline-paste" aria-labelledby="pipeline-paste-title">
+    <div class="pipeline-paste-copy">
+      <h2 id="pipeline-paste-title">开始一次自动流程</h2>
+      <p class="muted">支持视频、番剧、课程链接或分享文案。资料缺失时会先用 B 站标题继续，完成后标记待确认。</p>
+    </div>
+    <form id="pipeline-form" class="pipeline-form">
+      <label class="sr-only" for="pipeline-url">B 站链接</label>
+      <input id="pipeline-url" name="url" type="text" inputmode="url" autocomplete="off" placeholder="https://www.bilibili.com/video/BV… 或粘贴分享文案">
+      <button id="pipeline-submit" class="button primary" type="submit">开始自动处理</button>
+    </form>
+    <p id="pipeline-message" class="form-error" role="status" aria-live="polite"></p>
+  </section>
+
+  <div class="home-grid pipeline-grid">
+    <section class="home-section pipeline-current-card" aria-labelledby="pipeline-current-title">
+      <div class="home-section-heading">
+        <div>
+          <p class="eyebrow">CURRENT RUN</p>
+          <h2 id="pipeline-current-title">当前流程</h2>
+        </div>
+        <button id="home-refresh" class="button ghost small" type="button">刷新状态</button>
+      </div>
+      <div id="pipeline-current" aria-live="polite"><p class="home-state">正在读取流水线…</p></div>
+    </section>
+
+    <aside class="home-activity pipeline-side">
+      <section class="home-section">
+        <div class="home-section-heading">
+          <h2>最近流程</h2>
+          <button class="button ghost small" type="button" data-open-task-center>全部任务</button>
+        </div>
+        <div id="pipeline-list" aria-live="polite"><p class="home-state">正在读取…</p></div>
+      </section>
+      <section class="home-section pipeline-help">
+        <h2>操作说明</h2>
+        <ol>
+          <li>手机上可在浏览器分享菜单选择“Bili Remote”。</li>
+          <li>下载与制作完成后进入“待发布资料”，确认后再去发种工作台提交。</li>
+          <li>PT 提交与 qBittorrent 添加不会自动执行。</li>
+        </ol>
+        <button class="button secondary small home-open" type="button" data-target="publish">打开发种工作台</button>
+      </section>
+      <footer class="home-status"><span id="home-system-status">正在检查状态…</span><span id="home-updated"></span></footer>
+    </aside>
   </div>
 </main>

@@ -113,3 +113,16 @@ ArtifactRef={kind:screenshot/collage/report/torrent/upload,id:string,resource:Re
 TaskRef={kind:download/processing,id:int,task_type:string,status:queued/running/completed/failed/cancelled/auth_required,progress:number/null,created_at,finished_at,artifact_refs:[],error:string/null,retry_allowed:bool,cancel_allowed:bool}。download:id 与 processing:id 是不同身份；auth_required 仅下载有效。进度百分比为 0..100；未知为 null，不把未完成显示 100%。
 
 TaskCenter 是既有两个队列的投影，不是新执行引擎。下载状态及日志仍由 /api/jobs 提供，工具由 /api/tasks 提供。取消 queued 立即终止，running 设置请求并在安全点停止；文件变更不支持通用 retry，必须重新预览。完成通知以 task kind/id+终态版本去重，刷新恢复查询，不持久化发布文案。
+
+## 自动流水线持久化（迁移 v7）
+
+迁移 v7 新增四张非破坏性表，旧 jobs/processing_tasks 语义不变。流水线只保存编排状态、真实任务/产物引用和一份只读发布快照，不保存编辑草稿。
+
+| 表 | 关键字段 | 约束与用途 |
+| --- | --- | --- |
+| pipeline_runs | id TEXT PK；source_url；active_key；api_mode；scope；title；cover_url；status；stage；output_dir；warnings_json；error；state_json；created_at/updated_at/started_at/finished_at | 活跃状态 `(queued,parsing,downloading,finalizing,needs_action)` 上 `active_key` 唯一，避免同一链接重复启动；`state_json.steps` 记录最终制作步骤进度 |
+| pipeline_items | id TEXT PK；pipeline_id FK；ordinal；job_id；source_url；episode_id/bvid/season_id/ep_id/cid/page；title；status；error；input_json | 每个下载条目对应一行，`UNIQUE(pipeline_id,ordinal)`；`job_id` 指向现有 jobs，不复制下载队列 |
+| pipeline_artifacts | id TEXT PK；pipeline_id FK；kind；resource_json；url；task_id；record_id；created_at | 只存真实截图/报告/种子等产物引用，`UNIQUE(pipeline_id,kind,id)` 保证重复唤醒不产生重复记录 |
+| pipeline_release_snapshots | pipeline_id PK/FK；release_title；subtitle；overview；bbcode；markdown；html；warnings_json；created_at | 一次流程只保存首份快照（只读）；不提供编辑/覆盖接口，也不承载旧发种项目或发布会话 |
+
+状态枚举：run 为 `queued/parsing/downloading/finalizing/needs_action/ready/failed/cancelled`；item 为 `queued/completed/failed/cancelled`。`ready` 表示待发布资料已生成，不等同于已向 PT 站提交。删除流程不在本轮实现，外键使用 `ON DELETE CASCADE` 仅为未来清理保留一致性。
