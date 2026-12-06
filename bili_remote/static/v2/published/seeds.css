@@ -274,6 +274,26 @@ a.seed-site:hover {
   color: var(--brand);
 }
 
+.seed-hash-list {
+  display: grid;
+  gap: 4px;
+}
+
+.seed-hash-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.seed-hash-row code {
+  word-break: break-all;
+}
+
+.seed-hash-row .muted {
+  color: var(--muted);
+}
+
 .seeds-empty {
   padding: 42px 20px;
   text-align: center;

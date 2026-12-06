@@ -628,6 +628,86 @@ def test_seeding_torrents_api_reports_downloader_errors_and_keeps_records(
     assert item["sites"][0]["site_name"] == "HDV"
 
 
+def test_seeding_torrents_groups_same_content_across_sites(settings) -> None:
+    """Five qB copies of one release become one card with five site tags."""
+    database = build_database(settings)
+    handler_items = [
+        {
+            "hash": "f" * 40,
+            "name": "同一部影片.2160p.WEB-DL.mp4",
+            "total_size": 4096,
+            "progress": 1,
+            "state": "uploading",
+            "tracker": "https://tracker.ptchdbits.co/announce/passkey",
+            "uploaded": 100,
+            "added_on": 1700000003,
+        },
+        {
+            "hash": "g" * 40,
+            "name": "同一部影片.2160p.WEB-DL.mp4",
+            "total_size": 4096,
+            "progress": 1,
+            "state": "stalledUP",
+            "tracker": "https://hdvideo.top/announce/passkey",
+            "uploaded": 200,
+            "added_on": 1700000002,
+        },
+        {
+            "hash": "h" * 40,
+            "name": "同一部影片.2160p.WEB-DL.mp4",
+            "total_size": 4096,
+            "progress": 1,
+            "state": "pausedUP",
+            "tracker": "https://tracker.pterclub.net/announce/passkey",
+            "uploaded": 300,
+            "added_on": 1700000001,
+        },
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v2/auth/login":
+            return httpx.Response(
+                200, text="Ok.", headers={"set-cookie": "SID=group; path=/"}
+            )
+        if request.url.path == "/api/v2/torrents/info":
+            return httpx.Response(200, json=handler_items)
+        return httpx.Response(404)
+
+    service = build_publication_service(settings, database, handler)
+    service.downloaders.create(
+        {
+            "name": "发种 qB",
+            "host": "http://qb.test:8080",
+            "username": "admin",
+            "password": "password",
+            "enabled": True,
+            "is_default": True,
+        }
+    )
+
+    result = service.seeding_torrents(limit=200)
+    assert result["errors"] == []
+    assert len(result["items"]) == 1
+    item = result["items"][0]
+    assert item["name"] == "同一部影片.2160p.WEB-DL.mp4"
+    assert item["size_bytes"] == 4096
+    assert item["torrent_count"] == 3
+    assert item["status"] == "seeding"
+    assert item["uploaded_bytes"] == 600
+    assert item["ratio"] == pytest.approx(600 / 4096)
+    assert item["progress"] == 1
+    assert [hash["info_hash"] for hash in item["info_hashes"]] == [
+        "f" * 40,
+        "g" * 40,
+        "h" * 40,
+    ]
+    assert sorted(site["site_name"] for site in item["sites"]) == [
+        "HDV",
+        "PTCHDBITS",
+        "PTERCLUB",
+    ]
+
+
 def test_published_seeds_page_and_assets_are_served(settings) -> None:
     """The advanced-tool page is linked into the shell with its own assets."""
     app = create_app(settings)

@@ -109,6 +109,12 @@
     return Array.isArray(seed.sites) ? seed.sites.filter(site => site && site.site) : [];
   }
 
+  function infoHashesOf(seed) {
+    const values = Array.isArray(seed.info_hashes) ? seed.info_hashes : [];
+    if (values.length) return values.filter(item => item && item.info_hash);
+    return seed.info_hash ? [{info_hash: seed.info_hash}] : [];
+  }
+
   function siteLabel(site) {
     return site.site_name || String(site.site || "").toUpperCase() || "站点";
   }
@@ -203,7 +209,7 @@
   }
 
   function sitePublicationList(seed) {
-    const sites = sitesOf(seed);
+    const sites = sitesOf(seed).filter(site => !site.inferred);
     if (!sites.length) return null;
     const wrap = node("div", null, "seed-site-publications");
     for (const site of sites) {
@@ -224,6 +230,23 @@
     return wrap;
   }
 
+  function hashList(seed) {
+    const hashes = infoHashesOf(seed);
+    if (hashes.length <= 1) return null;
+    const wrap = node("div", null, "seed-hash-list");
+    for (const hash of hashes) {
+      const row = node("div", null, "seed-hash-row");
+      row.append(node("code", hash.info_hash));
+      row.append(node(
+        "span",
+        [hash.downloader_name, hash.tracker_host].filter(Boolean).join(" · ") || "—",
+        "muted"
+      ));
+      wrap.append(row);
+    }
+    return wrap;
+  }
+
   function card(seed) {
     const article = node("article", null, "seed-card");
     const head = node("div", null, "seed-card-head");
@@ -234,7 +257,10 @@
       node("span", statusLabel(seed), `status-pill ${statusClass(seed)}`)
     );
     heading.append(titleLine, siteTags(seed));
+    const hashes = infoHashesOf(seed);
+    const torrentCount = Math.max(1, Number(seed.torrent_count || hashes.length || 1));
     const meta = [
+      torrentCount > 1 ? `${torrentCount} 个站点做种任务` : "",
       seed.downloader_name || "未知下载器",
       seed.category ? `分类 ${seed.category}` : "",
       seed.state ? `qB ${seed.state}` : "",
@@ -252,7 +278,13 @@
       link.rel = "noopener noreferrer";
       actions.append(link);
     }
-    if (seed.info_hash) actions.append(copyButton("复制 Info Hash", seed.info_hash));
+    const hashValues = hashes.map(item => item.info_hash).filter(Boolean);
+    if (hashValues.length) {
+      actions.append(copyButton(
+        hashValues.length > 1 ? "复制全部 Info Hash" : "复制 Info Hash",
+        hashValues.join("\n")
+      ));
+    }
     head.append(heading, actions);
     article.append(head);
 
@@ -275,13 +307,21 @@
     details.append(node("summary", "查看种子、下载器与站点详情"));
     const grid = node("dl", null, "seed-details-grid");
     const publicationList = sitePublicationList(seed);
+    const allHashes = hashList(seed);
+    const trackerText = (seed.tracker_hosts || []).join(" / ") || seed.announce || "—";
     grid.append(
-      detail("Info Hash", seed.info_hash || "—", {code: true}),
-      detail("Tracker", seed.announce || "—"),
+      detail(
+        "Info Hash",
+        hashes.length > 1 ? `${seed.info_hash} 等 ${hashes.length} 个` : seed.info_hash || "—",
+        hashes.length > 1 ? {} : {code: true}
+      ),
+      detail("Tracker", trackerText),
       detail("下载器", seed.downloader_name || "—"),
       detail("下载器地址", seed.downloader_host || "—", {code: true}),
       detail("保存路径", seed.save_path || "—"),
       detail("分类", seed.category || "—"),
+      detail("做种任务", `${torrentCount} 个`),
+      detail("qB 状态", (seed.states || []).join(" / ") || seed.state || "—"),
       detail("上传量", formatOptionalBytes(seed.uploaded_bytes)),
       detail("分享率", formatRatio(seed.ratio)),
       detail("上传速度", `${formatBytes(seed.upload_speed)}/s`),
@@ -291,6 +331,7 @@
       detail("发布记录", seed.recorded ? "已关联" : "未找到"),
       detail("种子文件可用", seed.torrent_available ? "是" : "否")
     );
+    if (allHashes) grid.append(detail("全部 Info Hash", allHashes));
     if (publicationList) grid.append(detail("站点发布", publicationList));
     details.append(grid);
     article.append(details);
@@ -333,6 +374,9 @@
       seed.downloader_name,
       seed.downloader_host,
       seed.tracker,
+      ...(seed.tracker_hosts || []),
+      ...(seed.states || []),
+      ...infoHashesOf(seed).flatMap(item => [item.info_hash, item.downloader_name, item.tracker_host]),
       seed.category,
       ...sitesOf(seed).flatMap(site => [siteLabel(site), site.title, site.subtitle])
     ].some(value => String(value || "").toLowerCase().includes(query));

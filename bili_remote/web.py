@@ -159,8 +159,12 @@ def asset_version() -> str:
         APP_DIR / "static" / "workspace.css",
     )
     paths += tuple((APP_DIR / "static" / "v2").rglob("*.js")) + tuple((APP_DIR / "static" / "v2").rglob("*.css"))
+    digest = hashlib.sha256()
     try:
-        return str(max(path.stat().st_mtime_ns for path in paths))
+        for path in sorted(paths):
+            stat = path.stat()
+            digest.update(f"{path.name}:{stat.st_size}:{stat.st_mtime_ns};".encode())
+        return digest.hexdigest()[:16]
     except OSError:
         return "1"
 

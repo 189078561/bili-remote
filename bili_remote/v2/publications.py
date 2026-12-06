@@ -189,6 +189,175 @@ def _tracker_site(value: str) -> dict[str, Any] | None:
     }
 
 
+_GROUP_STATUS_ORDER = {
+    "failed": 0,
+    "seed_failed": 1,
+    "downloading": 2,
+    "checking": 3,
+    "pending": 4,
+    "seeding": 5,
+    "paused": 6,
+    "missing": 7,
+    "unknown": 8,
+}
+
+
+def _tracker_host(value: str) -> str:
+    tracker = str(value or "").strip()
+    if not tracker:
+        return ""
+    try:
+        return (urlsplit(tracker).hostname or "").strip().lower()
+    except ValueError:
+        return ""
+
+
+def _unique_text(values: list[str]) -> list[str]:
+    result: list[str] = []
+    for value in values:
+        text = str(value or "").strip()
+        if text and text not in result:
+            result.append(text)
+    return result
+
+
+def _merge_torrent_group(group: list[dict[str, Any]]) -> dict[str, Any]:
+    """Merge qB copies of the same content into one card with many sites."""
+    base = group[0]
+    sites: list[dict[str, Any]] = []
+    site_keys: set[str] = set()
+    downloaders: list[dict[str, Any]] = []
+    downloader_keys: set[tuple[Any, str, str]] = set()
+    info_hashes: list[dict[str, Any]] = []
+    hash_keys: set[str] = set()
+    states: list[str] = []
+    categories: list[str] = []
+    save_paths: list[str] = []
+    tracker_hosts: list[str] = []
+    downloader_names: list[str] = []
+    downloader_hosts: list[str] = []
+    errors: list[str] = []
+    uploaded_bytes = 0
+    download_speed = 0
+    upload_speed = 0
+    size_bytes = 0
+    progress_values: list[float] = []
+    added_values: list[str] = []
+    statuses: list[str] = []
+    file_count = 0
+    recorded = False
+    in_downloader = False
+    torrent_available = False
+    source = "record"
+
+    for item in group:
+        for site in item.get("sites") or []:
+            key = str(site.get("site") or "")
+            if key and key not in site_keys:
+                site_keys.add(key)
+                sites.append(site)
+        for downloader in item.get("downloaders") or []:
+            key = (
+                downloader.get("id"),
+                str(downloader.get("name") or ""),
+                str(downloader.get("host") or ""),
+            )
+            if key not in downloader_keys:
+                downloader_keys.add(key)
+                downloaders.append(downloader)
+        info_hash = str(item.get("info_hash") or "").strip().lower()
+        if info_hash and info_hash not in hash_keys:
+            hash_keys.add(info_hash)
+            info_hashes.append(
+                {
+                    "info_hash": info_hash,
+                    "state": str(item.get("state") or ""),
+                    "status": str(item.get("status") or "unknown"),
+                    "downloader_id": item.get("downloader_id"),
+                    "downloader_name": str(item.get("downloader_name") or ""),
+                    "downloader_host": str(item.get("downloader_host") or ""),
+                    "tracker_host": _tracker_host(str(item.get("tracker") or "")),
+                    "added_on": str(item.get("added_on") or ""),
+                }
+            )
+        state = str(item.get("state") or "").strip()
+        if state:
+            states.append(state)
+        status = str(item.get("status") or "unknown")
+        statuses.append(status)
+        categories.append(str(item.get("category") or ""))
+        save_paths.append(str(item.get("save_path") or ""))
+        tracker_host = _tracker_host(str(item.get("tracker") or ""))
+        if tracker_host:
+            tracker_hosts.append(tracker_host)
+        downloader_names.append(str(item.get("downloader_name") or ""))
+        downloader_hosts.append(str(item.get("downloader_host") or ""))
+        if item.get("error"):
+            errors.append(str(item["error"]))
+        uploaded_bytes += int(item.get("uploaded_bytes") or 0)
+        download_speed += int(item.get("download_speed") or 0)
+        upload_speed += int(item.get("upload_speed") or 0)
+        size_bytes = max(size_bytes, int(item.get("size_bytes") or 0))
+        progress_values.append(float(item.get("progress") or 0))
+        if item.get("added_on"):
+            added_values.append(str(item["added_on"]))
+        file_count = max(file_count, int(item.get("file_count") or 0))
+        recorded = recorded or bool(item.get("recorded"))
+        in_downloader = in_downloader or bool(item.get("in_downloader"))
+        torrent_available = torrent_available or bool(item.get("torrent_available"))
+        if item.get("source") == "downloader":
+            source = "downloader"
+
+    unique_states = _unique_text(states)
+    categories = _unique_text(categories)
+    save_paths = _unique_text(save_paths)
+    tracker_hosts = _unique_text(tracker_hosts)
+    downloader_names = _unique_text(downloader_names)
+    downloader_hosts = _unique_text(downloader_hosts)
+    errors = _unique_text(errors)
+    status = min(
+        statuses or ["unknown"],
+        key=lambda value: _GROUP_STATUS_ORDER.get(value, 99),
+    )
+    added_on = max(added_values) if added_values else ""
+    ratio = uploaded_bytes / size_bytes if size_bytes > 0 else 0.0
+    return {
+        "info_hash": str(base.get("info_hash") or ""),
+        "info_hashes": info_hashes,
+        "torrent_count": max(1, len(info_hashes)),
+        "name": str(base.get("name") or base.get("filename") or ""),
+        "filename": str(base.get("filename") or base.get("name") or ""),
+        "size_bytes": size_bytes,
+        "progress": min(progress_values) if progress_values else 0.0,
+        "state": unique_states[0] if len(unique_states) == 1 else "",
+        "states": unique_states,
+        "status": status,
+        "category": " / ".join(categories),
+        "save_path": " / ".join(save_paths),
+        "save_paths": save_paths,
+        "tracker": str(base.get("tracker") or ""),
+        "tracker_hosts": tracker_hosts,
+        "announce": str(base.get("announce") or base.get("tracker") or ""),
+        "ratio": ratio,
+        "download_speed": download_speed,
+        "upload_speed": upload_speed,
+        "uploaded_bytes": uploaded_bytes,
+        "added_on": added_on,
+        "downloader_id": base.get("downloader_id"),
+        "downloader_name": " / ".join(downloader_names),
+        "downloader_host": " / ".join(downloader_hosts),
+        "downloaders": downloaders,
+        "sites": sites,
+        "recorded": recorded,
+        "in_downloader": in_downloader,
+        "source": source,
+        "file_count": file_count,
+        "torrent_available": torrent_available,
+        "error": "；".join(errors),
+        "_sort": added_on,
+    }
+
+
 def _decode_json(value: Any, fallback: Any) -> Any:
     try:
         return json.loads(value or "")
@@ -772,11 +941,25 @@ class PublicationService:
                 }
             )
 
-        items.sort(key=lambda item: item.get("_sort") or "", reverse=True)
+        groups: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
         for item in items:
+            name = str(item.get("name") or "").strip()
+            if item.get("source") == "downloader":
+                key = (
+                    ("torrent", name.casefold(), int(item.get("size_bytes") or 0))
+                    if name
+                    else ("hash", item.get("info_hash"))
+                )
+            else:
+                key = ("record", item.get("info_hash") or id(item))
+            groups.setdefault(key, []).append(item)
+
+        merged = [_merge_torrent_group(group) for group in groups.values()]
+        merged.sort(key=lambda item: item.get("_sort") or "", reverse=True)
+        for item in merged:
             item.pop("_sort", None)
         return {
-            "items": items,
+            "items": merged,
             "errors": errors,
             "downloader_count": len(downloaders),
         }
