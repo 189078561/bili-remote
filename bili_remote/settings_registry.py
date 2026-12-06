@@ -652,15 +652,15 @@ DOWNLOADER_GROUP = SettingGroup(
 ACCOUNT_GROUP = SettingGroup(
     "account",
     "账号与发布",
-    "配置 HDV 站点凭据同步、发布默认值和 QQ 通知预留项。",
+    "配置 CookieCloud 多站点凭据同步、发布默认值和 QQ 通知预留项。",
     (
         SettingSection(
             "site-sync",
-            "HDV 站点凭据同步",
-            "通过 CookieCloud 获取 HDV 登录凭据。端到端密码单独加密保存，接口不会回显。",
+            "PT 站点凭据同步",
+            "通过 CookieCloud 同步多个 PT 站点的登录凭据。端到端密码单独加密保存，接口不会回显。",
             (
                 SettingDefinition(
-                    "hdv_sync_url",
+                    "cookiecloud_url",
                     "CookieCloud 地址",
                     "text",
                     "",
@@ -668,14 +668,14 @@ ACCOUNT_GROUP = SettingGroup(
                     placeholder="http://192.168.1.10:8088",
                 ),
                 SettingDefinition(
-                    "hdv_sync_key",
+                    "cookiecloud_key",
                     "CookieCloud KEY",
                     "text",
                     "",
-                    "CookieCloud 中为 HDV 保存的同步 KEY。",
+                    "CookieCloud 中保存的同步 KEY，可覆盖多个站点。",
                 ),
                 SettingDefinition(
-                    "hdv_sync_secret",
+                    "cookiecloud_e2e_password",
                     "端到端密码",
                     "password",
                     "",
@@ -683,7 +683,7 @@ ACCOUNT_GROUP = SettingGroup(
                     sensitive=True,
                 ),
                 SettingDefinition(
-                    "hdv_sync_timeout_seconds",
+                    "cookiecloud_timeout_seconds",
                     "同步超时",
                     "number",
                     20,

@@ -37,6 +37,17 @@ class PublicationResolveRequest(BaseModel):
     hdv_url: str = Field(default="", max_length=500)
 
 
+class CookieCloudSiteCreateRequest(BaseModel):
+    site: str = Field(max_length=80)
+    nickname: str = Field(default="", max_length=80)
+    base_url: str = Field(default="", max_length=500)
+
+
+class CookieCloudSiteUpdateRequest(BaseModel):
+    nickname: str | None = Field(default=None, max_length=80)
+    base_url: str | None = Field(default=None, max_length=500)
+
+
 def _cookiecloud_call(callback):
     try:
         return callback()
@@ -57,8 +68,34 @@ def create_router(runtime, *, authenticate, csrf):
 
     @router.post("/cookiecloud/sync", dependencies=[Depends(csrf)])
     def cookiecloud_sync():
-        _cookiecloud_call(runtime.cookiecloud.sync)
-        return runtime.cookiecloud.status()
+        result = _cookiecloud_call(runtime.cookiecloud.sync)
+        data = runtime.cookiecloud.status()
+        data.update(result)
+        return data
+
+    @router.get("/cookiecloud/sites")
+    def list_cookiecloud_sites():
+        return _cookiecloud_call(runtime.cookiecloud.list_sites)
+
+    @router.post("/cookiecloud/sites", dependencies=[Depends(csrf)], status_code=201)
+    def create_cookiecloud_site(body: CookieCloudSiteCreateRequest):
+        return _cookiecloud_call(
+            lambda: runtime.cookiecloud.create_site(body.model_dump())
+        )
+
+    @router.patch(
+        "/cookiecloud/sites/{site}", dependencies=[Depends(csrf)]
+    )
+    def update_cookiecloud_site(site: str, body: CookieCloudSiteUpdateRequest):
+        return _cookiecloud_call(
+            lambda: runtime.cookiecloud.update_site(site, body.model_dump())
+        )
+
+    @router.delete(
+        "/cookiecloud/sites/{site}", dependencies=[Depends(csrf)]
+    )
+    def delete_cookiecloud_site(site: str):
+        return _cookiecloud_call(lambda: runtime.cookiecloud.delete_site(site))
 
     @router.post("/pt/publish-options", dependencies=[Depends(csrf)])
     def publish_options(body: PublicationOptionsRequest):

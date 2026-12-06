@@ -610,6 +610,39 @@ MIGRATIONS: tuple[tuple[int, str, str], ...] = (
         CREATE INDEX IF NOT EXISTS idx_pt_seed_records_publication
             ON pt_seed_records(publication_id, updated_at DESC, id DESC);
     """),
+    (11, "pt_sites", """
+        ALTER TABLE pt_site_credentials RENAME TO pt_site_credentials_legacy;
+        CREATE TABLE IF NOT EXISTS pt_site_credentials (
+            site TEXT PRIMARY KEY,
+            nickname TEXT NOT NULL DEFAULT '',
+            base_url TEXT NOT NULL DEFAULT '',
+            credential_encrypted TEXT NOT NULL DEFAULT '',
+            last_sync_at TEXT,
+            last_status TEXT NOT NULL DEFAULT 'never',
+            last_error TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        INSERT INTO pt_site_credentials(site, nickname, base_url, credential_encrypted, last_sync_at, last_status, last_error, created_at, updated_at)
+            SELECT site, '', '', credential_encrypted, last_sync_at, last_status, last_error,
+                   COALESCE(updated_at, datetime('now')), COALESCE(updated_at, datetime('now'))
+            FROM pt_site_credentials_legacy;
+        DROP TABLE pt_site_credentials_legacy;
+        CREATE INDEX IF NOT EXISTS idx_pt_site_credentials_updated
+            ON pt_site_credentials(updated_at DESC, site);
+        INSERT OR IGNORE INTO settings(key, value)
+            SELECT 'cookiecloud_url', value FROM settings
+            WHERE key='hdv_sync_url' AND value<>'';
+        INSERT OR IGNORE INTO settings(key, value)
+            SELECT 'cookiecloud_key', value FROM settings
+            WHERE key='hdv_sync_key' AND value<>'';
+        INSERT OR IGNORE INTO settings(key, value)
+            SELECT 'cookiecloud_e2e_password', value FROM settings
+            WHERE key='hdv_sync_secret' AND value<>'';
+        INSERT OR IGNORE INTO settings(key, value)
+            SELECT 'cookiecloud_timeout_seconds', value FROM settings
+            WHERE key='hdv_sync_timeout_seconds' AND value<>'';
+    """),
 )
 
 
@@ -651,10 +684,10 @@ DEFAULT_SETTINGS = {
     "qbittorrent_save_path": "",
     "qbittorrent_paused": "false",
     "qbittorrent_timeout_seconds": "15",
-    "hdv_sync_url": "",
-    "hdv_sync_key": "",
-    "hdv_sync_secret": "",
-    "hdv_sync_timeout_seconds": "20",
+    "cookiecloud_url": "",
+    "cookiecloud_key": "",
+    "cookiecloud_e2e_password": "",
+    "cookiecloud_timeout_seconds": "20",
     "pt_default_team": "1",
     "pt_qq_enabled": "false",
     "pt_qq_group": "",

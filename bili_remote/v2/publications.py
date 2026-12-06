@@ -575,7 +575,7 @@ class PublicationService:
     ) -> dict[str, Any]:
         if status and status not in PUBLICATION_STATUSES:
             raise NamingError("invalid_status", "发布状态无效")
-        if site and site not in {"hdv"}:
+        if site and site not in self.cookiecloud.site_names():
             raise NamingError("invalid_site", "站点无效")
         items = [
             item
@@ -833,17 +833,18 @@ class PublicationService:
         return self._seed(publication_id, record, official_path, warnings, torrent_meta)
 
     def _credential(self, publication_id: int, record: dict[str, Any]) -> dict[str, str]:
+        site = str(record.get("site") or "hdv")
         try:
-            return {"value": self.cookiecloud.sync(), "warning": ""}
+            self.cookiecloud.sync()
         except CookieCloudError as exc:
             try:
-                stored = self.cookiecloud.stored_credential()
+                stored = self.cookiecloud.stored_credential(site)
             except CookieCloudError:
                 stored = ""
             if stored:
                 return {
                     "value": stored,
-                    "warning": f"CookieCloud 同步失败，已使用上次成功同步的站点凭据：{exc.message}",
+                    "warning": f"CookieCloud 同步失败，已使用 {site} 上次成功同步的凭据：{exc.message}",
                 }
             self.repository.update(
                 publication_id,
@@ -851,6 +852,16 @@ class PublicationService:
                 error=exc.message,
             )
             raise NamingError("auth_required", exc.message, status=409) from exc
+        stored = self.cookiecloud.stored_credential(site)
+        if not stored:
+            message = f"尚未同步到站点 {site} 的凭据，请先在 CookieCloud 中同步"
+            self.repository.update(
+                publication_id,
+                status="auth_required",
+                error=message,
+            )
+            raise NamingError("auth_required", message, status=409) from None
+        return {"value": stored, "warning": ""}
 
     def _upload(
         self,

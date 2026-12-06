@@ -121,16 +121,15 @@ def publication_payload(pipeline_id: str, torrent_build_id: int, downloader_id: 
     }
 
 
-def test_cookiecloud_uses_fixed_hdv_domain_and_keeps_credential_on_failure(
+def test_cookiecloud_syncs_multiple_sites_and_keeps_credential_on_failure(
     settings,
 ) -> None:
     database = build_database(settings)
     secrets = SecretBox(settings.app_secret)
     database.update_settings(
         {
-            "hdv_sync_url": "cookie.test:8088",
-            "hdv_sync_key": "SYNC-KEY",
-            "hdv_sync_secret": "",
+            "cookiecloud_url": "cookie.test:8088",
+            "cookiecloud_key": "SYNC-KEY",
         }
     )
     requests: list[httpx.Request] = []
@@ -155,12 +154,25 @@ def test_cookiecloud_uses_fixed_hdv_domain_and_keeps_credential_on_failure(
     service = CookieCloudService(
         database, secrets, client_factory=client_factory(handler)
     )
-    assert service.sync() == "uid=42; pass=secret"
-    assert service.stored_credential() == "uid=42; pass=secret"
+    empty = service.status()
+    assert empty["configured"] is True
+    assert empty["items"] == []
+
+    result = service.sync()
+    assert result["updated_count"] == 0
+    assert result["created_count"] == 2
+    assert service.stored_credential("hdv") == "uid=42; pass=secret"
     status = service.status()
-    assert status["last_status"] == "ok"
-    assert status["credential_configured"] is True
+    sites = {item["site"]: item for item in status["items"]}
+    assert sites["hdv"]["last_status"] == "ok"
+    assert sites["hdv"]["credential_configured"] is True
+    assert sites["hdv"]["base_url"] == "https://hdvideo.top"
+    assert sites["example.com"]["credential_configured"] is True
     assert len(requests) == 1
+
+    again = service.sync()
+    assert again["updated_count"] == 2
+    assert again["created_count"] == 0
 
     def failing(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, text="boom")
@@ -171,10 +183,11 @@ def test_cookiecloud_uses_fixed_hdv_domain_and_keeps_credential_on_failure(
     with pytest.raises(CookieCloudError) as error:
         failing_service.sync()
     assert error.value.code == "sync_failed"
-    assert failing_service.stored_credential() == "uid=42; pass=secret"
+    assert failing_service.stored_credential("hdv") == "uid=42; pass=secret"
     failed_status = failing_service.status()
-    assert failed_status["last_status"] == "error"
-    assert failed_status["credential_configured"] is True
+    failed_sites = {item["site"]: item for item in failed_status["items"]}
+    assert failed_sites["hdv"]["last_status"] == "error"
+    assert failed_sites["hdv"]["credential_configured"] is True
 
 
 def test_publication_upload_resolve_and_seed_with_mock_transport(settings) -> None:
@@ -222,7 +235,18 @@ def test_publication_upload_resolve_and_seed_with_mock_transport(settings) -> No
         return httpx.Response(404, text="unexpected")
 
     service = build_publication_service(settings, database, handler)
-    service.cookiecloud.sync = lambda: "uid=42; pass=secret"  # type: ignore[method-assign]
+    service.cookiecloud.create_site(
+        {"site": "hdv", "nickname": "HDV", "base_url": "https://hdvideo.top"}
+    )
+    database.execute(
+        """
+        UPDATE pt_site_credentials
+        SET credential_encrypted=?, last_status='ok', updated_at=?
+        WHERE site='hdv'
+        """,
+        (SecretBox(settings.app_secret).encrypt_json("uid=42; pass=secret"), "2026-12-05T00:00:00+00:00"),
+    )
+    service.cookiecloud.sync = lambda: {"updated_count": 1, "unmatched_count": 0, "message": "ok"}  # type: ignore[method-assign]
     downloader = service.downloaders.create(
         {
             "name": "测试 qB",
@@ -339,8 +363,8 @@ def test_publication_and_cookiecloud_api_do_not_return_credentials(settings) -> 
     database.execute(
         """
         INSERT INTO pt_site_credentials(
-            site,credential_encrypted,last_sync_at,last_status,last_error,updated_at
-        ) VALUES ('hdv',?,'2026-12-05T00:00:00+00:00','ok',NULL,'2026-12-05T00:00:00+00:00')
+            site,nickname,base_url,credential_encrypted,last_sync_at,last_status,last_error,created_at,updated_at
+        ) VALUES ('hdv','HDV','https://hdvideo.top',?,'2026-12-05T00:00:00+00:00','ok',NULL,'2026-12-05T00:00:00+00:00','2026-12-05T00:00:00+00:00')
         """,
         (secrets.encrypt_json("uid=42; pass=secret"),),
     )
@@ -368,7 +392,7 @@ def test_publication_and_cookiecloud_api_do_not_return_credentials(settings) -> 
         assert "pass=secret" not in combined
         assert "credential_encrypted" not in combined
         assert "official_torrent_path" not in combined
-        assert status.json()["credential_configured"] is True
+        assert status.json()["items"][0]["credential_configured"] is True
 
 
 def test_published_seed_record_captures_site_upload_and_torrent_info(settings) -> None:
@@ -418,10 +442,13 @@ def test_published_seed_record_captures_site_upload_and_torrent_info(settings) -
             return httpx.Response(200, text="Ok.")
         return httpx.Response(404)
 
-    database.update_settings(
-        {"hdv_sync_url": "cookie.test:8088", "hdv_sync_key": "SYNC-KEY"}
-    )
     service = build_publication_service(settings, database, handler)
+    database.update_settings(
+        {"cookiecloud_url": "cookie.test:8088", "cookiecloud_key": "SYNC-KEY"}
+    )
+    service.cookiecloud.create_site(
+        {"site": "hdv", "nickname": "HDV", "base_url": "https://hdvideo.top"}
+    )
     downloader = service.downloaders.create(
         {
             "name": "主 qB",

@@ -2,25 +2,56 @@
   <div>
     <p class="eyebrow">ACCOUNT &amp; RELEASE</p>
     <h1>CookieCloud</h1>
-    <p>从 CookieCloud 同步 HDV 站点凭据。页面只显示同步状态，不显示 Cookie 内容。</p>
+    <p>CookieCloud 是一份连接配置，同步时自动读取其中所有站点的 Cookie，无需逐个添加站点。</p>
   </div>
   <button id="cookiecloud-settings" class="button ghost" type="button">账号与发布设置</button>
 </header>
 
-<section class="card cookiecloud-card" aria-labelledby="cookiecloud-title">
-  <div class="home-section-heading">
-    <div>
-      <h2 id="cookiecloud-title">HDV 凭据同步</h2>
-      <p class="muted">发布前会自动同步一次；同步失败时回退到上一次成功同步的凭据。</p>
+<section class="card cookiecloud-card cookiecloud-connection" aria-labelledby="cookiecloud-title">
+  <div class="cookiecloud-connection-head">
+    <div class="home-section-heading">
+      <div>
+        <h2 id="cookiecloud-title">连接与同步</h2>
+        <p class="muted">同步会拉取 CookieCloud 中保存的全部站点 Cookie，自动发现并保存站点，后台发种时按站点匹配。</p>
+      </div>
+      <span id="cookiecloud-status-pill" class="status-pill pending">正在读取</span>
     </div>
-    <span id="cookiecloud-status-pill" class="status-pill pending">正在读取</span>
+    <div class="button-row">
+      <button id="cookiecloud-sync" class="button primary" type="button">立即同步</button>
+      <button id="cookiecloud-refresh" class="button secondary" type="button">刷新状态</button>
+    </div>
   </div>
   <dl id="cookiecloud-status" class="cookiecloud-status" aria-live="polite">
     <div><dt>连接配置</dt><dd>正在读取…</dd></div>
+    <div><dt>同步结果</dt><dd>尚未同步</dd></div>
   </dl>
   <p id="cookiecloud-error" class="form-error" role="status"></p>
-  <div class="button-row">
-    <button id="cookiecloud-sync" class="button primary" type="button">立即同步</button>
-    <button id="cookiecloud-refresh" class="button secondary" type="button">刷新状态</button>
+</section>
+
+<section class="cookiecloud-sites" aria-labelledby="cookiecloud-sites-title">
+  <div class="cookiecloud-sites-head">
+    <div>
+      <h2 id="cookiecloud-sites-title">已同步站点</h2>
+      <p class="muted">站点由同步自动发现，可修改昵称或域名用于匹配；页面只显示状态，不显示 Cookie 内容。</p>
+    </div>
+    <button id="cookiecloud-add-site" class="button secondary small" type="button">添加站点</button>
+  </div>
+  <div class="cookiecloud-table-wrap">
+    <table class="cookiecloud-table">
+      <thead>
+        <tr>
+          <th>站点标识</th>
+          <th>昵称</th>
+          <th>域名</th>
+          <th>凭据</th>
+          <th>最近同步</th>
+          <th>状态</th>
+          <th class="cookiecloud-actions-col">操作</th>
+        </tr>
+      </thead>
+      <tbody id="cookiecloud-sites-body">
+        <tr><td colspan="7" class="cookiecloud-empty">正在读取站点…</td></tr>
+      </tbody>
+    </table>
   </div>
 </section>

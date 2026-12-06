@@ -104,3 +104,13 @@
 ## 上下文归档说明
 
 本目录保留实施计划与脱敏会话摘要。原始 Codex 会话日志约 23 MB，且可能包含本地开发凭据、命令输出与内部推理；当前远程仓库为公开仓库，因此未直接提交原始 JSONL。如确需完整会话存档，应先生成脱敏版本，并确认仓库可见性与凭据范围后再推送。
+
+## 部署与 CookieCloud 多站点迭代（2026-12-06）
+
+- 问题定位：此前改动只写入本地工作区，服务器 `/opt/bili-remote-pipeline-v2` 仍运行旧提交，且自动部署已按用户要求取消，因此页面一直显示旧版（HDV 单站点）。
+- 参考 PTNexus：CookieCloud 是**一份全局连接配置**（地址、KEY、端到端密码），同步时遍历 CookieCloud 返回的全部站点域名，自动匹配已有站点或创建新站点，不要求逐个手动添加。
+- 本次实现：同步改为自动发现模式；`hdvideo.top` 自动映射为站点 `hdv`，其余域名以域名作为站点标识自动建档；同步返回更新数、新建数、跳过数；站点页文案改为“已同步站点”。
+- 迁移：v11 重建 `pt_site_credentials`（增加 nickname/base_url/created_at），从旧 v9 表用 `updated_at` 兜底迁移，兼容没有 `created_at` 的旧库；同时把旧 `hdv_sync_*` 配置自动复制到 `cookiecloud_*`。
+- 部署方式：服务器代码构建进镜像，不是挂载；更新文件后需执行 `docker compose build bili-remote && docker compose up -d bili-remote`，端口 8111。仅重启容器不会加载新代码。
+- 验证：生产库迁移到 v11，容器 healthy，`/healthz` 200，容器内与静态资源均包含多站点新代码；本地 `tests/test_migrations.py` 与 `tests/v2/pipeline/test_publications.py` 全部通过。
+- 后续约定：默认直接修改服务器文件并重建容器；如需本地编辑后自动同步，可再恢复定时拉取部署。

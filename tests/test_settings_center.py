@@ -142,8 +142,9 @@ def test_settings_schema_and_responses_do_not_leak_credentials(settings) -> None
             assert "csrf" not in lowered
             assert "bearer" not in lowered
         assert "hdv_sync_secret" not in payload["values"]
-        assert "hdv_sync_secret" in SECRET_SETTING_KEYS
-        assert payload["secrets_configured"]["hdv_sync_secret"] is False
+        assert "cookiecloud_e2e_password" not in payload["values"]
+        assert "cookiecloud_e2e_password" in SECRET_SETTING_KEYS
+        assert payload["secrets_configured"]["cookiecloud_e2e_password"] is False
 
 
 def test_settings_reject_unknown_or_invalid_values_without_partial_write(settings) -> None:

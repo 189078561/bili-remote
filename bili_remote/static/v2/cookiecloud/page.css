@@ -1,11 +1,19 @@
 #cookiecloud-view .product-heading { margin-bottom: 22px; }
 
-.cookiecloud-card { max-width: 760px; padding: 18px; }
+.cookiecloud-connection { max-width: 860px; padding: 18px; }
+.cookiecloud-connection-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 4px;
+}
+.cookiecloud-connection-head .button-row { flex: 0 0 auto; }
 
 .cookiecloud-status {
   display: grid;
   gap: 1px;
-  margin: 0 0 14px;
+  margin: 12px 0 6px;
   border: 1px solid var(--line);
   border-radius: 7px;
   overflow: hidden;
@@ -23,7 +31,82 @@
 .cookiecloud-status dt { color: var(--muted); font-size: 12px; }
 .cookiecloud-status dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 
+.cookiecloud-sites { margin-top: 22px; }
+.cookiecloud-sites-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.cookiecloud-sites-head h2 { font-size: 15px; margin: 0; }
+.cookiecloud-sites-head .muted { margin: 4px 0 0; }
+
+.cookiecloud-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.cookiecloud-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.cookiecloud-table th {
+  padding: 9px 12px;
+  text-align: left;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cookiecloud-table td {
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.cookiecloud-table td.cookiecloud-empty {
+  padding: 26px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.cookiecloud-site-code { font-weight: 600; overflow-wrap: anywhere; }
+.cookiecloud-muted { color: var(--muted); }
+.cookiecloud-actions {
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+.cookiecloud-actions .button { padding: 4px 9px; font-size: 11px; }
+.cookiecloud-actions-col { width: 1%; }
+.cookiecloud-cred-yes { color: var(--brand); }
+.cookiecloud-cred-no { color: var(--muted); }
+
+.cookiecloud-dialog-form { display: grid; gap: 12px; min-width: min(460px, 84vw); }
+.cookiecloud-dialog-form label { display: grid; gap: 5px; color: var(--muted); font-size: 11px; }
+.cookiecloud-dialog-form input {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+}
+.cookiecloud-dialog-form input:focus {
+  border-color: var(--brand);
+  outline: 2px solid color-mix(in srgb, var(--brand) 22%, transparent);
+}
+.cookiecloud-dialog-form .form-error { margin: 0; }
+
 @media (max-width: 640px) {
   .cookiecloud-card { padding: 14px; }
   .cookiecloud-status > div { grid-template-columns: 1fr; gap: 3px; }
+  .cookiecloud-connection-head { flex-direction: column; }
+  .cookiecloud-actions-col { display: none; }
 }
