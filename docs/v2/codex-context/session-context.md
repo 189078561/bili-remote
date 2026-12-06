@@ -114,3 +114,10 @@
 - 部署方式：服务器代码构建进镜像，不是挂载；更新文件后需执行 `docker compose build bili-remote && docker compose up -d bili-remote`，端口 8111。仅重启容器不会加载新代码。
 - 验证：生产库迁移到 v11，容器 healthy，`/healthz` 200，容器内与静态资源均包含多站点新代码；本地 `tests/test_migrations.py` 与 `tests/v2/pipeline/test_publications.py` 全部通过。
 - 后续约定：默认直接修改服务器文件并重建容器；如需本地编辑后自动同步，可再恢复定时拉取部署。
+
+### 服务器文件自动重建
+
+- 脚本：`scripts/redeploy.sh` 负责 `docker compose build bili-remote`、`up -d` 并等待 healthy；`scripts/auto_redeploy.sh` 负责对 `Dockerfile`、compose 文件、依赖清单与 `bili_remote/` 做哈希对比。
+- 触发：服务器 crontab 每分钟运行一次；连续两次检测到同一新哈希才构建，避免编辑中途重建；构建失败保留旧容器并每分钟重试。
+- 日志：`deploy/redeploy.log`；状态文件：`.deploy-state`、`.deploy-pending`、`.deploy.lock`（均不入库）。
+- 使用：直接修改 `/opt/bili-remote-pipeline-v2` 下的源码即可，通常 1～2 分钟内完成重建并恢复 healthy。
