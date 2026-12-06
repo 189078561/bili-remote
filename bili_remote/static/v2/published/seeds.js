@@ -1,4 +1,4 @@
-/* Published-seed history: read-only site, upload and torrent facts. */
+/* Published-seed monitor: live qBittorrent torrents plus site publication tags. */
 (() => {
   "use strict";
 
@@ -8,12 +8,13 @@
   const publicationStatuses = {
     queued: "待发布", uploading: "上传中", uploaded: "已发布待做种",
     seeding: "做种中", seed_failed: "已发布，做种失败", failed: "发布失败",
-    auth_required: "需要登录", needs_review: "需要核对"
+    auth_required: "需要登录", needs_review: "需要核对", inferred: "Tracker 推断"
   };
   const seedStatuses = {
-    seeding: "做种中", seed_failed: "做种失败", failed: "失败", pending: "等待做种"
+    seeding: "做种中", paused: "已暂停", downloading: "下载中",
+    checking: "校验中", pending: "处理中", missing: "下载器中未找到",
+    seed_failed: "做种失败", failed: "异常", unknown: "未知"
   };
-  const siteNames = {hdv: "HDV"};
   const list = host.querySelector("#seeds-list");
   const errorLine = host.querySelector("#seeds-error");
   const resultCount = host.querySelector("#seeds-result-count");
@@ -22,6 +23,7 @@
   const search = host.querySelector("#seeds-search");
   const refreshButton = host.querySelector("#seeds-refresh");
   let items = [];
+  let errors = [];
   let busy = false;
   let loaded = false;
 
@@ -80,6 +82,18 @@
     return value === null || value === undefined || value === "" ? "—" : formatBytes(value);
   }
 
+  function formatRatio(value) {
+    const ratio = Number(value);
+    if (!Number.isFinite(ratio) || ratio < 0) return "—";
+    return ratio.toFixed(2);
+  }
+
+  function formatPercent(value) {
+    const progress = Number(value);
+    if (!Number.isFinite(progress) || progress < 0) return "—";
+    return `${(Math.min(progress, 1) * 100).toFixed(progress >= 1 ? 0 : 1)}%`;
+  }
+
   function safeLink(value) {
     if (!value) return null;
     try {
@@ -91,31 +105,27 @@
     }
   }
 
-  function publicationOf(seed) {
-    return seed.publication || {};
+  function sitesOf(seed) {
+    return Array.isArray(seed.sites) ? seed.sites.filter(site => site && site.site) : [];
+  }
+
+  function siteLabel(site) {
+    return site.site_name || String(site.site || "").toUpperCase() || "站点";
   }
 
   function titleOf(seed) {
-    const publication = publicationOf(seed);
-    const input = publication.input || {};
-    const result = publication.result || {};
-    return input.title || result.title || result.name
-      || `发布记录 #${seed.publication_id}`;
+    if (seed.name || seed.filename) return seed.name || seed.filename;
+    const site = sitesOf(seed)[0];
+    return site?.title || site?.subtitle || `种子 ${String(seed.info_hash || "").slice(0, 8) || "未知"}`;
   }
 
-  function siteOf(seed) {
-    const publication = publicationOf(seed);
-    return publication.site_name || siteNames[publication.site] || publication.site || "HDV";
-  }
-
-  function publicationStatusOf(seed) {
-    const status = publicationOf(seed).status || "";
-    return publicationStatuses[status] || status || "未知";
+  function statusLabel(seed) {
+    return seedStatuses[seed.status] || seed.status || "未知";
   }
 
   function statusClass(seed) {
     if (seed.status === "seeding") return "completed";
-    if (["seed_failed", "failed"].includes(seed.status)) return "failed";
+    if (["failed", "seed_failed", "missing"].includes(seed.status)) return "failed";
     return "queued";
   }
 
@@ -166,25 +176,75 @@
     return button;
   }
 
+  function siteTags(seed) {
+    const wrap = node("div", null, "seed-site-tags");
+    const sites = sitesOf(seed);
+    if (!sites.length) {
+      wrap.append(node("span", "未记录站点", "seed-site missing"));
+      return wrap;
+    }
+    for (const site of sites) {
+      const href = safeLink(site.hdv_url);
+      const tag = node(href ? "a" : "span", siteLabel(site), "seed-site");
+      if (site.inferred) tag.classList.add("inferred");
+      if (href) {
+        tag.href = href;
+        tag.target = "_blank";
+        tag.rel = "noopener noreferrer";
+        tag.title = `${publicationStatuses[site.status] || site.status || "已发布"}，打开发布页`;
+      } else {
+        tag.title = site.inferred
+          ? "根据 Tracker 域名推断，未找到发布记录"
+          : publicationStatuses[site.status] || site.status || "已发布";
+      }
+      wrap.append(tag);
+    }
+    return wrap;
+  }
+
+  function sitePublicationList(seed) {
+    const sites = sitesOf(seed);
+    if (!sites.length) return null;
+    const wrap = node("div", null, "seed-site-publications");
+    for (const site of sites) {
+      const row = node("div", null, "seed-site-publication");
+      row.append(node("strong", siteLabel(site)));
+      row.append(node("span", publicationStatuses[site.status] || site.status || "已发布"));
+      row.append(node("span", formatTime(site.uploaded_at)));
+      const href = safeLink(site.hdv_url);
+      if (href) {
+        const link = node("a", "打开发布页");
+        link.href = href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        row.append(link);
+      }
+      wrap.append(row);
+    }
+    return wrap;
+  }
+
   function card(seed) {
-    const publication = publicationOf(seed);
     const article = node("article", null, "seed-card");
     const head = node("div", null, "seed-card-head");
     const heading = node("div");
     const titleLine = node("div", null, "seed-card-title");
     titleLine.append(
-      node("span", siteOf(seed), "seed-site"),
       node("h2", titleOf(seed)),
-      node("span", seedStatuses[seed.status] || seed.status || "未知", `status-pill ${statusClass(seed)}`)
+      node("span", statusLabel(seed), `status-pill ${statusClass(seed)}`)
     );
-    const subtitle = publication.input?.subtitle || "";
-    heading.append(
-      titleLine,
-      node("p", `${publicationStatusOf(seed)} · 发布记录 #${seed.publication_id} · 更新于 ${formatTime(seed.updated_at)}${subtitle ? ` · ${subtitle}` : ""}`, "seed-subtitle")
-    );
+    heading.append(titleLine, siteTags(seed));
+    const meta = [
+      seed.downloader_name || "未知下载器",
+      seed.category ? `分类 ${seed.category}` : "",
+      seed.state ? `qB ${seed.state}` : "",
+      seed.added_on ? `添加于 ${formatTime(seed.added_on)}` : ""
+    ].filter(Boolean);
+    heading.append(node("p", meta.join(" · "), "seed-subtitle"));
 
     const actions = node("div", null, "seed-card-actions");
-    const hdvUrl = safeLink(publication.hdv_url);
+    const firstSite = sitesOf(seed).find(site => safeLink(site.hdv_url));
+    const hdvUrl = firstSite ? safeLink(firstSite.hdv_url) : null;
     if (hdvUrl) {
       const link = node("a", "打开发布页", "button secondary small");
       link.href = hdvUrl;
@@ -196,12 +256,13 @@
     head.append(heading, actions);
     article.append(head);
 
+    const sites = sitesOf(seed);
     const facts = node("dl", null, "seed-facts");
     const factValues = [
-      ["上传站点", siteOf(seed)],
-      ["上传状态", publicationStatusOf(seed)],
+      ["发布站点", sites.length ? `${sites.length} 个` : "未记录"],
+      ["做种状态", statusLabel(seed)],
       ["内容大小", formatBytes(seed.size_bytes)],
-      ["文件数量", seed.file_count ? `${seed.file_count} 个` : "—"]
+      ["完成度", formatPercent(seed.progress)]
     ];
     for (const [label, value] of factValues) {
       const item = node("div");
@@ -211,60 +272,88 @@
     article.append(facts);
 
     const details = node("details", null, "seed-details");
-    details.append(node("summary", "查看种子与上传详情"));
+    details.append(node("summary", "查看种子、下载器与站点详情"));
     const grid = node("dl", null, "seed-details-grid");
+    const publicationList = sitePublicationList(seed);
     grid.append(
-      detail("种子文件", seed.filename || "—"),
-      detail("上传种子大小", formatOptionalBytes(publication.result?.official_torrent_size)),
       detail("Info Hash", seed.info_hash || "—", {code: true}),
       detail("Tracker", seed.announce || "—"),
       detail("下载器", seed.downloader_name || "—"),
       detail("下载器地址", seed.downloader_host || "—", {code: true}),
       detail("保存路径", seed.save_path || "—"),
       detail("分类", seed.category || "—"),
-      detail("添加方式", seed.paused ? "暂停添加" : "自动开始"),
-      detail("发布时间", formatTime(publication.result?.uploaded_at || seed.created_at)),
-      detail("发布地址", hdvUrl ? "打开 HDV 发布页" : "—", {link: hdvUrl}),
-      detail("流水线", publication.pipeline_id || "—", {code: true}),
+      detail("上传量", formatOptionalBytes(seed.uploaded_bytes)),
+      detail("分享率", formatRatio(seed.ratio)),
+      detail("上传速度", `${formatBytes(seed.upload_speed)}/s`),
+      detail("下载速度", `${formatBytes(seed.download_speed)}/s`),
+      detail("文件数量", seed.file_count ? `${seed.file_count} 个` : "—"),
+      detail("添加时间", formatTime(seed.added_on)),
+      detail("发布记录", seed.recorded ? "已关联" : "未找到"),
       detail("种子文件可用", seed.torrent_available ? "是" : "否")
     );
+    if (publicationList) grid.append(detail("站点发布", publicationList));
     details.append(grid);
     article.append(details);
 
     if (seed.error) article.append(node("p", seed.error, "seed-card-warning"));
+    if (!seed.recorded) {
+      article.append(node("p", "这个种子没有对应的发布记录，站点标签可能不完整。", "seed-card-note"));
+    }
+    if (seed.in_downloader === false && !errors.length) {
+      article.append(node("p", "发布记录对应的种子当前不在做种下载器中。", "seed-card-warning"));
+    }
     return article;
   }
 
   function matchesStatus(seed) {
     const value = statusFilter.value;
     if (!value) return true;
-    if (value === "other") return !["seeding", "seed_failed"].includes(seed.status);
+    if (value === "other") {
+      return !["seeding", "paused", "downloading"].includes(seed.status)
+        && !["failed", "seed_failed", "missing"].includes(seed.status);
+    }
+    if (value === "failed") return ["failed", "seed_failed", "missing"].includes(seed.status);
+    if (value === "downloading") return ["downloading", "checking", "pending"].includes(seed.status);
     return seed.status === value;
   }
 
   function matchesSite(seed) {
     const value = siteFilter.value;
-    return !value || publicationOf(seed).site === value;
+    return !value || sitesOf(seed).some(site => site.site === value);
   }
 
   function matchesSearch(seed) {
     const query = search.value.trim().toLowerCase();
     if (!query) return true;
-    const publication = publicationOf(seed);
     return [
       titleOf(seed),
-      publication.input?.subtitle || "",
       seed.info_hash,
       seed.filename,
+      seed.name,
       seed.downloader_name,
       seed.downloader_host,
-      siteOf(seed)
+      seed.tracker,
+      seed.category,
+      ...sitesOf(seed).flatMap(site => [siteLabel(site), site.title, site.subtitle])
     ].some(value => String(value || "").toLowerCase().includes(query));
+  }
+
+  function renderSiteOptions() {
+    const selected = siteFilter.value;
+    const sites = new Map();
+    for (const item of items) {
+      for (const site of sitesOf(item)) sites.set(site.site, siteLabel(site));
+    }
+    siteFilter.replaceChildren(new Option("全部站点", ""));
+    for (const [value, label] of [...sites.entries()].sort((a, b) => a[1].localeCompare(b[1], "zh-CN"))) {
+      siteFilter.append(new Option(label, value));
+    }
+    if (sites.has(selected)) siteFilter.value = selected;
   }
 
   function renderStats(visible) {
     const seeding = items.filter(seed => seed.status === "seeding").length;
-    const failed = items.filter(seed => ["seed_failed", "failed"].includes(seed.status)).length;
+    const failed = items.filter(seed => ["failed", "seed_failed", "missing"].includes(seed.status)).length;
     const totalSize = items.reduce((sum, seed) => sum + Number(seed.size_bytes || 0), 0);
     host.querySelector("#seeds-stat-total").textContent = String(items.length);
     host.querySelector("#seeds-stat-seeding").textContent = String(seeding);
@@ -281,8 +370,14 @@
     if (!visible.length) {
       const empty = node("div", null, "seeds-empty");
       empty.append(
-        node("strong", items.length ? "没有符合筛选条件的记录" : "还没有已发布的种子"),
-        node("p", items.length ? "调整站点、状态或搜索词后再试。" : "在发种工作台上传并做种后，这里会记录站点和种子信息。", "muted")
+        node("strong", items.length ? "没有符合筛选条件的种子" : "做种下载器里还没有种子"),
+        node(
+          "p",
+          items.length
+            ? "调整站点、状态或搜索词后再试。"
+            : "发布并自动做种后，这里会实时显示下载器中的种子和站点标签。",
+          "muted"
+        )
       );
       list.replaceChildren(empty);
       return;
@@ -297,17 +392,22 @@
     refreshButton.textContent = "读取中…";
     errorLine.textContent = "";
     try {
-      const payload = await request("/api/v2/pt/seeds?limit=200");
+      const payload = await request("/api/v2/pt/seeding-torrents?limit=200");
       items = Array.isArray(payload.items) ? payload.items : [];
+      errors = Array.isArray(payload.errors) ? payload.errors : [];
+      errorLine.textContent = errors.length
+        ? `部分下载器读取失败：${errors.map(item => `${item.downloader_name}：${item.message}`).join("；")}`
+        : "";
       loaded = true;
+      renderSiteOptions();
       render();
     } catch (error) {
       errorLine.textContent = error.message;
-      if (!loaded) list.replaceChildren(node("p", "暂时无法读取已发布种子，请稍后重试。", "empty"));
+      if (!loaded) list.replaceChildren(node("p", "暂时无法读取做种下载器，请稍后重试。", "empty"));
     } finally {
       busy = false;
       refreshButton.disabled = false;
-      refreshButton.textContent = "刷新记录";
+      refreshButton.textContent = "刷新种子";
     }
   }
 

@@ -566,6 +566,68 @@ def test_publications_api_can_list_published_seeds(settings) -> None:
         assert len(filtered.json()["items"]) == 1
 
 
+def test_seeding_torrents_api_reports_downloader_errors_and_keeps_records(
+    settings,
+) -> None:
+    """A disconnected downloader does not hide recorded seeds or leak details."""
+    database = build_database(settings)
+    repository, run = create_pipeline(database)
+    build = create_torrent(settings, database)
+    service = build_publication_service(
+        settings, database, lambda request: httpx.Response(404)
+    )
+    downloader = service.downloaders.create(
+        {
+            "name": "离线 qB",
+            "host": "http://127.0.0.1:1",
+            "username": "admin",
+            "password": "password",
+            "enabled": True,
+            "is_default": True,
+            "timeout_seconds": 3,
+        }
+    )
+    publication = service.repository.create(
+        pipeline_id=run["id"],
+        torrent_build_id=int(build["id"]),
+        downloader_id=int(downloader["id"]),
+        input_data={"title": "离线记录"},
+    )
+    service.repository.update(
+        int(publication["id"]),
+        status="seeding",
+        site="hdv",
+        site_name="HDV",
+    )
+    service.repository.create_seed_record(
+        publication_id=int(publication["id"]),
+        downloader_id=int(downloader["id"]),
+        seed={"filename": "offline.torrent"},
+        torrent_meta={"info_hash": "d" * 40, "size_bytes": 512},
+    )
+
+    app = create_app(settings)
+    with TestClient(app) as client:
+        login = client.post(
+            "/api/auth/login",
+            json={"username": "admin", "password": "test-password"},
+        )
+        assert login.status_code == 200
+        client.headers["X-CSRF-Token"] = login.json()["csrf"]
+        response = client.get("/api/v2/pt/seeding-torrents")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["downloader_count"] == 1
+    assert len(payload["errors"]) == 1
+    assert payload["errors"][0]["downloader_name"] == "离线 qB"
+    assert "password" not in payload["errors"][0]["message"]
+    item = payload["items"][0]
+    assert item["info_hash"] == "d" * 40
+    assert item["in_downloader"] is False
+    assert item["sites"][0]["site_name"] == "HDV"
+
+
 def test_published_seeds_page_and_assets_are_served(settings) -> None:
     """The advanced-tool page is linked into the shell with its own assets."""
     app = create_app(settings)
@@ -588,4 +650,161 @@ def test_published_seeds_page_and_assets_are_served(settings) -> None:
 
         script = client.get("/static/v2/published/seeds.js")
         assert script.status_code == 200
-        assert "/api/v2/pt/seeds?" in script.text
+        assert "/api/v2/pt/seeding-torrents?" in script.text
+
+
+def test_seeding_torrents_merges_qb_torrents_with_all_site_records(settings) -> None:
+    """Every torrent in the seed downloader is returned with multi-site tags."""
+    database = build_database(settings)
+    repository, run = create_pipeline(database)
+    build = create_torrent(settings, database)
+    info_hash = "b" * 40
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/api/v2/auth/login":
+            return httpx.Response(
+                200, text="Ok.", headers={"set-cookie": "SID=seeds; path=/"}
+            )
+        if request.url.path == "/api/v2/torrents/info":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "hash": info_hash,
+                        "name": "多站点种子",
+                        "total_size": 4096,
+                        "progress": 1,
+                        "state": "uploading",
+                        "category": "pt-seed",
+                        "save_path": "/data/seed",
+                        "tracker": "http://tracker.example/announce",
+                        "ratio": 1.5,
+                        "dlspeed": 0,
+                        "upspeed": 2048,
+                        "uploaded": 6144,
+                        "added_on": 1700000000,
+                    },
+                    {
+                        "hash": "c" * 40,
+                        "name": "未记录种子",
+                        "total_size": 2048,
+                        "progress": 1,
+                        "state": "pausedUP",
+                        "tracker": "http://tracker.pterclub.net/announce/passkey",
+                        "added_on": 1700000100,
+                    },
+                ],
+            )
+        return httpx.Response(404)
+
+    service = build_publication_service(settings, database, handler)
+    downloader = service.downloaders.create(
+        {
+            "name": "发种 qB",
+            "host": "http://qb.test:8080",
+            "username": "admin",
+            "password": "password",
+            "enabled": True,
+            "is_default": True,
+        }
+    )
+    for site, site_name, endpoint in (
+        ("hdv", "HDV", "https://hdvideo.top/details.php?id=1"),
+        ("abc", "ABC", "https://abc.example/details.php?id=2"),
+    ):
+        publication = service.repository.create(
+            pipeline_id=run["id"],
+            torrent_build_id=int(build["id"]),
+            downloader_id=int(downloader["id"]),
+            input_data={"title": "多站点种子", "subtitle": "测试副标题"},
+        )
+        service.repository.update(
+            int(publication["id"]),
+            status="seeding",
+            site=site,
+            site_name=site_name,
+            hdv_url=endpoint,
+            result={"uploaded_at": "2026-01-01T00:00:00+00:00"},
+        )
+        service.repository.create_seed_record(
+            publication_id=int(publication["id"]),
+            downloader_id=int(downloader["id"]),
+            seed={
+                "filename": "multi.torrent",
+                "downloader_name": "发种 qB",
+                "downloader_host": "http://qb.test:8080",
+            },
+            torrent_meta={
+                "info_hash": info_hash,
+                "size_bytes": 4096,
+                "file_count": 3,
+                "announce": "http://tracker.example/announce",
+            },
+        )
+
+    result = service.seeding_torrents(limit=200)
+    assert result["errors"] == []
+    assert result["downloader_count"] == 1
+    by_hash = {item["info_hash"]: item for item in result["items"]}
+    assert set(by_hash) == {info_hash, "c" * 40}
+
+    published = by_hash[info_hash]
+    assert published["recorded"] is True
+    assert published["source"] == "downloader"
+    assert published["name"] == "多站点种子"
+    assert published["status"] == "seeding"
+    assert published["file_count"] == 3
+    assert [
+        (
+            site["site"],
+            site["site_name"],
+            site["hdv_url"],
+            site["status"],
+            site["title"],
+            site["subtitle"],
+            site["uploaded_at"],
+        )
+        for site in sorted(published["sites"], key=lambda item: item["site"])
+    ] == [
+        (
+            "abc",
+            "ABC",
+            "https://abc.example/details.php?id=2",
+            "seeding",
+            "多站点种子",
+            "测试副标题",
+            "2026-01-01T00:00:00+00:00",
+        ),
+        (
+            "hdv",
+            "HDV",
+            "https://hdvideo.top/details.php?id=1",
+            "seeding",
+            "多站点种子",
+            "测试副标题",
+            "2026-01-01T00:00:00+00:00",
+        ),
+    ]
+
+    unrecorded = by_hash["c" * 40]
+    assert unrecorded["recorded"] is False
+    assert unrecorded["sites"] == [
+        {
+            "publication_id": None,
+            "site": "pterclub",
+            "site_name": "PTERCLUB",
+            "hdv_url": "",
+            "status": "inferred",
+            "title": "",
+            "subtitle": "",
+            "uploaded_at": "",
+            "inferred": True,
+        }
+    ]
+    assert unrecorded["status"] == "paused"
+    assert unrecorded["in_downloader"] is True
+    assert any(
+        request.url.path == "/api/v2/torrents/info" for request in requests
+    )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -38,6 +39,61 @@ _FIELD_DEFAULTS: dict[str, Any] = {
     "path_mappings": [],
 }
 _PUBLIC_FIELDS = tuple(_FIELD_DEFAULTS)
+
+_QB_STATE_STATUS = {
+    "uploading": "seeding",
+    "stalledup": "seeding",
+    "queuedup": "seeding",
+    "forcedup": "seeding",
+    "pausedup": "paused",
+    "stoppedup": "paused",
+    "downloading": "downloading",
+    "stalleddl": "downloading",
+    "queueddl": "downloading",
+    "metadl": "downloading",
+    "forceddl": "downloading",
+    "pauseddl": "paused",
+    "stoppeddl": "paused",
+    "checkingup": "checking",
+    "checkingdl": "checking",
+    "checkingresume": "checking",
+    "moving": "pending",
+    "allocating": "pending",
+    "error": "failed",
+    "missingfiles": "failed",
+}
+
+
+def _integer(value: Any) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _ratio_number(value: Any) -> float:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return parsed if parsed >= 0 else 0.0
+
+
+def _qb_state_status(state: str) -> str:
+    return _QB_STATE_STATUS.get(state.strip().lower(), "unknown")
+
+
+def _timestamp(value: Any) -> str:
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError):
+        return ""
+    if seconds <= 0:
+        return ""
+    try:
+        return datetime.fromtimestamp(seconds, UTC).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return ""
 
 
 def _plain_text(value: Any, label: str, *, maximum: int, allow_empty: bool = True) -> str:
@@ -389,6 +445,100 @@ class DownloaderService:
             "downloader_name": values["name"],
             "downloader_host": values["host"],
         }
+
+    def list_torrents(
+        self, downloader_id: int, *, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        """Return normalized torrents currently held by a qBittorrent instance."""
+        row = self._row(downloader_id)
+        values = self._stored_values(row)
+        login_error: DownloaderError | None = None
+        try:
+            password: str | None = self._decrypt_password(row)
+        except DownloaderError as exc:
+            if exc.code != "credential_unreadable":
+                raise
+            password = None
+            login_error = exc
+        page_size = max(1, min(int(limit), 2000))
+        try:
+            with self._client_factory(
+                values["host"], float(values["timeout_seconds"])
+            ) as client:
+                if password is not None:
+                    self._login(client, values["username"], password)
+                response = client.get(
+                    "api/v2/torrents/info",
+                    params={
+                        "sort": "added_on",
+                        "reverse": "true",
+                        "limit": str(page_size),
+                    },
+                )
+        except httpx.HTTPError as exc:
+            raise DownloaderError(
+                f"无法连接 qBittorrent：{exc}", status_code=502, code="unreachable"
+            ) from exc
+        if response.status_code in {401, 403}:
+            if password is None and login_error is not None:
+                raise login_error
+            raise DownloaderError(
+                "qBittorrent 登录失效或权限不足",
+                status_code=502,
+                code="auth_failed",
+            )
+        if response.status_code != 200:
+            raise DownloaderError(
+                f"qBittorrent 读取种子列表失败：HTTP {response.status_code}",
+                status_code=502,
+                code="list_failed",
+            )
+        try:
+            payload = response.json()
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise DownloaderError(
+                "qBittorrent 返回的种子列表格式无效",
+                status_code=502,
+                code="invalid_response",
+            ) from exc
+        if not isinstance(payload, list):
+            raise DownloaderError(
+                "qBittorrent 返回的种子列表格式无效",
+                status_code=502,
+                code="invalid_response",
+            )
+
+        torrents: list[dict[str, Any]] = []
+        for item in payload:
+            if not isinstance(item, dict):
+                continue
+            info_hash = str(item.get("hash") or "").strip().lower()
+            if not info_hash:
+                continue
+            state = str(item.get("state") or "")
+            added_on = item.get("added_on")
+            torrents.append(
+                {
+                    "info_hash": info_hash,
+                    "name": str(item.get("name") or ""),
+                    "size_bytes": _integer(item.get("total_size") or item.get("size")),
+                    "progress": _ratio_number(item.get("progress")),
+                    "state": state,
+                    "status": _qb_state_status(state),
+                    "category": str(item.get("category") or ""),
+                    "save_path": str(item.get("save_path") or ""),
+                    "tracker": str(item.get("tracker") or ""),
+                    "ratio": _ratio_number(item.get("ratio")),
+                    "download_speed": _integer(item.get("dlspeed")),
+                    "upload_speed": _integer(item.get("upspeed")),
+                    "uploaded_bytes": _integer(item.get("uploaded")),
+                    "added_on": _timestamp(added_on),
+                    "downloader_id": downloader_id,
+                    "downloader_name": values["name"],
+                    "downloader_host": values["host"],
+                }
+            )
+        return torrents
 
     def _decrypt_password(self, row: dict[str, Any]) -> str:
         encrypted = str(row.get("password_encrypted") or "")

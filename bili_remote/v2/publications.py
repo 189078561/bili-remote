@@ -40,6 +40,10 @@ ALLOWED_RESOLUTIONS = {"5", "6", "8", "9", "10", "11"}
 ALLOWED_TEAMS = {"1", "2", "4", "5"}
 _DETAIL_PATH = "/details.php"
 _TORRENT_SUFFIX = re.compile(r"\.torrent(?:$|[?#])", re.I)
+_TRACKER_PREFIXES = {"tracker", "t", "tr", "www", "announce"}
+_SITE_ALIASES = {
+    "hdvideo": ("hdv", "HDV"),
+}
 
 
 class _LinkParser(HTMLParser):
@@ -159,6 +163,32 @@ def _tags(value: Any) -> list[str]:
     return result
 
 
+def _tracker_site(value: str) -> dict[str, Any] | None:
+    tracker = str(value or "").strip()
+    if not tracker:
+        return None
+    try:
+        hostname = (urlsplit(tracker).hostname or "").strip().lower()
+    except ValueError:
+        return None
+    labels = [label for label in hostname.split(".") if label]
+    if len(labels) < 2:
+        return None
+    base = labels[1] if labels[0] in _TRACKER_PREFIXES else labels[0]
+    site, site_name = _SITE_ALIASES.get(base, (base, base.upper()))
+    return {
+        "publication_id": None,
+        "site": site,
+        "site_name": site_name,
+        "hdv_url": "",
+        "status": "inferred",
+        "title": "",
+        "subtitle": "",
+        "uploaded_at": "",
+        "inferred": True,
+    }
+
+
 def _decode_json(value: Any, fallback: Any) -> Any:
     try:
         return json.loads(value or "")
@@ -271,7 +301,7 @@ class PublicationRepository:
             clauses.append("publication_id=?")
             params.append(publication_id)
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        params.append(max(1, min(int(limit), 200)))
+        params.append(max(1, min(int(limit), 2000)))
         rows = self.database.fetch_all(
             f"SELECT * FROM pt_seed_records {where} "
             "ORDER BY updated_at DESC,id DESC LIMIT ?",
@@ -596,6 +626,160 @@ class PublicationService:
             publication_id=publication_id, limit=limit
         )
         return {"items": items}
+
+    @staticmethod
+    def _site_entry(seed: dict[str, Any]) -> dict[str, Any] | None:
+        publication = seed.get("publication") or {}
+        site = str(publication.get("site") or "").strip()
+        if not site:
+            return None
+        result = publication.get("result") or {}
+        input_data = publication.get("input") or {}
+        return {
+            "publication_id": publication.get("id"),
+            "site": site,
+            "site_name": str(publication.get("site_name") or site.upper()),
+            "hdv_url": str(publication.get("hdv_url") or ""),
+            "status": str(publication.get("status") or ""),
+            "title": str(input_data.get("title") or result.get("title") or ""),
+            "subtitle": str(input_data.get("subtitle") or result.get("subtitle") or ""),
+            "uploaded_at": str(
+                result.get("uploaded_at")
+                or publication.get("finished_at")
+                or publication.get("updated_at")
+                or ""
+            ),
+        }
+
+    def seeding_torrents(self, *, limit: int = 200) -> dict[str, Any]:
+        """Merge qBittorrent torrents with publication records by info hash."""
+        page_size = max(1, min(int(limit), 500))
+        seed_records = self.repository.list_seed_records(limit=1000)
+        sites_by_hash: dict[str, list[dict[str, Any]]] = {}
+        records_by_hash: dict[str, dict[str, Any]] = {}
+        for seed in seed_records:
+            info_hash = str(seed.get("info_hash") or "").strip().lower()
+            if not info_hash:
+                continue
+            records_by_hash.setdefault(info_hash, seed)
+            entry = self._site_entry(seed)
+            if entry is None:
+                continue
+            entries = sites_by_hash.setdefault(info_hash, [])
+            if not any(item["site"] == entry["site"] for item in entries):
+                entries.append(entry)
+
+        downloaders = [item for item in self.downloaders.list() if item.get("enabled")]
+        errors: list[dict[str, Any]] = []
+        items: list[dict[str, Any]] = []
+        by_hash: dict[str, dict[str, Any]] = {}
+        for downloader in downloaders:
+            try:
+                torrents = self.downloaders.list_torrents(
+                    int(downloader["id"]), limit=page_size
+                )
+            except DownloaderError as exc:
+                errors.append(
+                    {
+                        "downloader_id": downloader["id"],
+                        "downloader_name": downloader["name"],
+                        "message": str(exc),
+                    }
+                )
+                continue
+            for torrent in torrents:
+                info_hash = torrent["info_hash"]
+                sites = sites_by_hash.get(info_hash, [])
+                if not sites:
+                    inferred = _tracker_site(torrent.get("tracker") or "")
+                    sites = [inferred] if inferred else []
+                record = records_by_hash.get(info_hash)
+                current = by_hash.get(info_hash)
+                if current is not None:
+                    current["downloaders"].append(
+                        {
+                            "id": torrent["downloader_id"],
+                            "name": torrent["downloader_name"],
+                            "host": torrent["downloader_host"],
+                            "state": torrent["state"],
+                        }
+                    )
+                    continue
+                item = dict(torrent)
+                item.update(
+                    {
+                        "sites": sites,
+                        "recorded": record is not None,
+                        "in_downloader": True,
+                        "source": "downloader",
+                        "file_count": int(record.get("file_count") or 0) if record else 0,
+                        "announce": torrent["tracker"]
+                        or (str(record.get("announce") or "") if record else ""),
+                        "torrent_available": bool(record and record.get("torrent_available")),
+                        "downloaders": [
+                            {
+                                "id": torrent["downloader_id"],
+                                "name": torrent["downloader_name"],
+                                "host": torrent["downloader_host"],
+                                "state": torrent["state"],
+                            }
+                        ],
+                        "_sort": torrent["added_on"],
+                    }
+                )
+                items.append(item)
+                by_hash[info_hash] = item
+
+        for info_hash, record in records_by_hash.items():
+            if info_hash in by_hash:
+                continue
+            sites = sites_by_hash.get(info_hash, [])
+            if not sites:
+                inferred = _tracker_site(str(record.get("announce") or ""))
+                sites = [inferred] if inferred else []
+            items.append(
+                {
+                    "info_hash": info_hash,
+                    "name": str(record.get("filename") or ""),
+                    "size_bytes": int(record.get("size_bytes") or 0),
+                    "progress": 0.0,
+                    "state": "",
+                    "status": (
+                        "missing"
+                        if downloaders and not errors
+                        else str(record.get("status") or "unknown")
+                    ),
+                    "category": str(record.get("category") or ""),
+                    "save_path": str(record.get("save_path") or ""),
+                    "tracker": str(record.get("announce") or ""),
+                    "announce": str(record.get("announce") or ""),
+                    "ratio": 0.0,
+                    "download_speed": 0,
+                    "upload_speed": 0,
+                    "uploaded_bytes": 0,
+                    "added_on": str(record.get("created_at") or ""),
+                    "downloader_id": record.get("downloader_id"),
+                    "downloader_name": str(record.get("downloader_name") or ""),
+                    "downloader_host": str(record.get("downloader_host") or ""),
+                    "downloaders": [],
+                    "sites": sites,
+                    "recorded": True,
+                    "in_downloader": False,
+                    "source": "record",
+                    "file_count": int(record.get("file_count") or 0),
+                    "torrent_available": bool(record.get("torrent_available")),
+                    "_sort": str(record.get("updated_at") or ""),
+                }
+            )
+
+        items.sort(key=lambda item: item.get("_sort") or "", reverse=True)
+        for item in items:
+            item.pop("_sort", None)
+        return {
+            "items": items,
+            "errors": errors,
+            "downloader_count": len(downloaders),
+        }
 
     def create(self, data: dict[str, Any]) -> dict[str, Any]:
         pipeline_id = _text(data.get("pipeline_id"), "流水线", maximum=64, required=True)

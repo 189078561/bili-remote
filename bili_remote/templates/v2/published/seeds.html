@@ -2,14 +2,14 @@
   <div>
     <p class="eyebrow">PUBLISHED TORRENTS</p>
     <h1>已发布种子</h1>
-    <p>查看每次发布的上传站点、发布结果、官方种子参数和做种下载器。页面不显示站点凭据或本地种子路径。</p>
+    <p>实时读取做种下载器中的全部种子，并按 Info Hash 汇总发布站点、上传数据与做种状态。页面不显示站点凭据或本地种子路径。</p>
   </div>
-  <button id="seeds-refresh" class="button ghost" type="button">刷新记录</button>
+  <button id="seeds-refresh" class="button ghost" type="button">刷新种子</button>
 </header>
 
 <section class="seeds-stats" aria-label="已发布种子概览">
   <article class="seeds-stat">
-    <span>记录总数</span>
+    <span>种子总数</span>
     <strong id="seeds-stat-total">—</strong>
   </article>
   <article class="seeds-stat">
@@ -30,15 +30,16 @@
   <label>站点
     <select id="seeds-site-filter">
       <option value="">全部站点</option>
-      <option value="hdv">HDV</option>
     </select>
   </label>
   <label>做种状态
     <select id="seeds-status-filter">
       <option value="">全部状态</option>
       <option value="seeding">做种中</option>
-      <option value="seed_failed">做种失败</option>
-      <option value="other">发布中或其他</option>
+      <option value="paused">已暂停</option>
+      <option value="downloading">下载或校验中</option>
+      <option value="failed">异常或未找到</option>
+      <option value="other">其他</option>
     </select>
   </label>
   <label class="seeds-search">搜索
@@ -49,5 +50,5 @@
 
 <p id="seeds-error" class="form-error seeds-error" role="status" aria-live="polite"></p>
 <section id="seeds-list" class="seeds-list" aria-live="polite">
-  <p class="empty">正在读取已发布种子…</p>
+  <p class="empty">正在读取做种下载器…</p>
 </section>

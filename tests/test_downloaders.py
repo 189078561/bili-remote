@@ -328,3 +328,104 @@ def test_add_torrent_reports_login_and_add_failures(settings) -> None:
         service.add_torrent(downloader["id"], b"d4:infoe", "release.torrent")
     assert add_error.value.code == "add_failed"
     assert "Invalid torrent" in str(add_error.value)
+
+
+def test_list_torrents_logs_in_and_normalizes_qb_payload(settings) -> None:
+    service, _ = make_service(settings)
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/api/v2/auth/login":
+            return httpx.Response(
+                200, text="Ok.", headers={"set-cookie": "SID=list; path=/"}
+            )
+        if request.url.path == "/api/v2/torrents/info":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "hash": "A" * 40,
+                        "name": "示例合集",
+                        "total_size": 12_345,
+                        "progress": 1,
+                        "state": "stalledUP",
+                        "category": "pt-seed",
+                        "save_path": "/data/seed",
+                        "tracker": "http://tracker.example/announce",
+                        "ratio": 2.5,
+                        "dlspeed": 0,
+                        "upspeed": 1024,
+                        "uploaded": 2048,
+                        "added_on": 1700000000,
+                    },
+                    {"hash": "", "name": "ignored"},
+                ],
+            )
+        return httpx.Response(404)
+
+    def factory(base_url: str, timeout: float) -> httpx.Client:
+        return httpx.Client(
+            base_url=base_url,
+            timeout=timeout,
+            transport=httpx.MockTransport(handle),
+        )
+
+    service._client_factory = factory
+    downloader = service.create(payload())
+    torrents = service.list_torrents(downloader["id"], limit=50)
+
+    assert len(torrents) == 1
+    torrent = torrents[0]
+    assert torrent["info_hash"] == "a" * 40
+    assert torrent["name"] == "示例合集"
+    assert torrent["size_bytes"] == 12_345
+    assert torrent["status"] == "seeding"
+    assert torrent["state"] == "stalledUP"
+    assert torrent["category"] == "pt-seed"
+    assert torrent["tracker"] == "http://tracker.example/announce"
+    assert torrent["ratio"] == 2.5
+    assert torrent["upload_speed"] == 1024
+    assert torrent["downloader_name"] == "家庭 qB"
+    assert torrent["downloader_host"] == "http://192.168.1.20:8080"
+    assert torrent["added_on"].startswith("2023-11-")
+
+    login_request, list_request = requests
+    assert login_request.url.path == "/api/v2/auth/login"
+    assert list_request.url.path == "/api/v2/torrents/info"
+    assert list_request.url.params["limit"] == "50"
+    assert list_request.url.params["sort"] == "added_on"
+
+
+def test_list_torrents_uses_whitelisted_qb_when_password_is_unreadable(
+    settings,
+) -> None:
+    service, database = make_service(settings)
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/api/v2/torrents/info":
+            return httpx.Response(
+                200,
+                json=[{"hash": "e" * 40, "name": "免登录种子", "state": "uploading"}],
+            )
+        return httpx.Response(403)
+
+    def factory(base_url: str, timeout: float) -> httpx.Client:
+        return httpx.Client(
+            base_url=base_url,
+            timeout=timeout,
+            transport=httpx.MockTransport(handle),
+        )
+
+    service._client_factory = factory
+    downloader = service.create(payload())
+    database.execute(
+        "UPDATE downloaders SET password_encrypted=? WHERE id=?",
+        ("unreadable", downloader["id"]),
+    )
+    torrents = service.list_torrents(downloader["id"])
+
+    assert [item["info_hash"] for item in torrents] == ["e" * 40]
+    assert [request.url.path for request in requests] == ["/api/v2/torrents/info"]

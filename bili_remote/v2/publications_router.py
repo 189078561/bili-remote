@@ -128,6 +128,10 @@ def create_router(runtime, *, authenticate, csrf):
             publication_id=publication_id, limit=limit
         )
 
+    @router.get("/pt/seeding-torrents")
+    def list_seeding_torrents(limit: int = Query(200, ge=1, le=500)):
+        return runtime.publications.seeding_torrents(limit=limit)
+
     @router.get("/pt/publications/{identifier}")
     def read_publication(identifier: int):
         return runtime.publications.get(identifier)
