@@ -429,3 +429,41 @@ def test_list_torrents_uses_whitelisted_qb_when_password_is_unreadable(
 
     assert [item["info_hash"] for item in torrents] == ["e" * 40]
     assert [request.url.path for request in requests] == ["/api/v2/torrents/info"]
+
+
+def test_add_torrent_uses_whitelisted_qb_when_password_is_unreadable(
+    settings,
+) -> None:
+    service, database = make_service(settings)
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/api/v2/auth/login":
+            return httpx.Response(
+                200, text="Ok.", headers={"set-cookie": "SID=white; path=/"}
+            )
+        if request.url.path == "/api/v2/torrents/add":
+            return httpx.Response(200, text="Ok.")
+        return httpx.Response(404)
+
+    def factory(base_url: str, timeout: float) -> httpx.Client:
+        return httpx.Client(
+            base_url=base_url,
+            timeout=timeout,
+            transport=httpx.MockTransport(handle),
+        )
+
+    service._client_factory = factory
+    downloader = service.create(payload())
+    database.execute(
+        "UPDATE downloaders SET password_encrypted=? WHERE id=?",
+        ("unreadable", downloader["id"]),
+    )
+    result = service.add_torrent(downloader["id"], b"d4:infoe", "release.torrent")
+
+    assert result["filename"] == "release.torrent"
+    assert [request.url.path for request in requests] == [
+        "/api/v2/auth/login",
+        "/api/v2/torrents/add",
+    ]

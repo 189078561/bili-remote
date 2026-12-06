@@ -387,7 +387,7 @@ class DownloaderService:
             filename = f"{filename}.torrent"
         row = self._row(downloader_id)
         values = self._stored_values(row)
-        password = self._decrypt_password(row)
+        password, login_error = self._login_password(row)
         data: dict[str, str] = {}
         selected_category = values["category"] if category is None else str(category)
         selected_path = values["save_path"] if save_path is None else str(save_path)
@@ -401,7 +401,16 @@ class DownloaderService:
             with self._client_factory(
                 values["host"], float(values["timeout_seconds"])
             ) as client:
-                self._login(client, values["username"], password)
+                try:
+                    self._login(client, values["username"], password)
+                except DownloaderError as exc:
+                    if login_error is not None and exc.code in {
+                        "auth_failed",
+                        "login_failed",
+                        "missing_session",
+                    }:
+                        raise login_error from exc
+                    raise
                 response = client.post(
                     "api/v2/torrents/add",
                     data=data,
@@ -452,20 +461,13 @@ class DownloaderService:
         """Return normalized torrents currently held by a qBittorrent instance."""
         row = self._row(downloader_id)
         values = self._stored_values(row)
-        login_error: DownloaderError | None = None
-        try:
-            password: str | None = self._decrypt_password(row)
-        except DownloaderError as exc:
-            if exc.code != "credential_unreadable":
-                raise
-            password = None
-            login_error = exc
+        password, login_error = self._login_password(row)
         page_size = max(1, min(int(limit), 2000))
         try:
             with self._client_factory(
                 values["host"], float(values["timeout_seconds"])
             ) as client:
-                if password is not None:
+                if login_error is None:
                     self._login(client, values["username"], password)
                 response = client.get(
                     "api/v2/torrents/info",
@@ -480,7 +482,7 @@ class DownloaderService:
                 f"无法连接 qBittorrent：{exc}", status_code=502, code="unreachable"
             ) from exc
         if response.status_code in {401, 403}:
-            if password is None and login_error is not None:
+            if login_error is not None:
                 raise login_error
             raise DownloaderError(
                 "qBittorrent 登录失效或权限不足",
@@ -551,6 +553,16 @@ class DownloaderService:
                 "已保存的下载器密码无法解密，请重新填写密码",
                 code="credential_unreadable",
             ) from exc
+
+    def _login_password(
+        self, row: dict[str, Any]
+    ) -> tuple[str, DownloaderError | None]:
+        try:
+            return self._decrypt_password(row), None
+        except DownloaderError as exc:
+            if exc.code != "credential_unreadable":
+                raise
+            return "", exc
 
     @staticmethod
     def _login(client: httpx.Client, username: str, password: str) -> None:
