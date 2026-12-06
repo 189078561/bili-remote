@@ -56,3 +56,9 @@ htmlcov/
 .DS_Store
 /test-results/
 /playwright-report/
+
+# Server auto-redeploy state and logs.
+/.deploy-state
+/.deploy-pending
+/.deploy.lock
+/deploy/redeploy.log
